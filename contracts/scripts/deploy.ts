@@ -137,6 +137,17 @@ async function main() {
   await wait(risk.grantRole(await risk.RISK_REPORTER_ROLE(), riskReporter));
   for (const d of betaDepositors) await wait(vault.grantRole(await vault.DEPOSITOR_ROLE(), d));
 
+  // Public test environment: let any wallet deposit TEST USDT. Allowed only on BSC testnet with mock
+  // protocols, never on mainnet or with real tokens.
+  const openTestnet = env("OPEN_TESTNET_DEPOSITS") === "true";
+  if (openTestnet) {
+    if (chainId !== 97n || Object.keys(mocks).length === 0 || !mocks.MockUSDT) {
+      throw new Error("OPEN_TESTNET_DEPOSITS is only allowed on BSC testnet with mock USDT");
+    }
+    await wait(vault.setGuardedLaunch(false));
+    console.log("Guarded launch disabled: TEST deposits open (testnet, mock USDT only)");
+  }
+
   // ---------------------------------------------------------------- hand over and renounce
   console.log("Handing governance and admin to the timelock, renouncing deployer roles...");
   for (const c of [risk, router, vault]) {
@@ -160,7 +171,7 @@ async function main() {
     if (!(await c.hasRole(await c.GUARDIAN_ROLE(), multisig))) problems.push(`${name}: multisig lacks GUARDIAN_ROLE`);
   }
   if (!(await vault.hasRole(await vault.KEEPER_ROLE(), keeper))) problems.push("AMYEVault: keeper lacks KEEPER_ROLE");
-  if (!(await vault.guardedLaunch())) problems.push("AMYEVault: guarded launch is not enabled");
+  if ((await vault.guardedLaunch()) === openTestnet) problems.push("AMYEVault: unexpected guarded launch state");
   if ((await timelock.getMinDelay()) !== timelockDelay) problems.push("Timelock: unexpected delay");
   if (!(await timelock.hasRole(await timelock.PROPOSER_ROLE(), multisig))) problems.push("Timelock: multisig is not proposer");
   if (await timelock.hasRole(await timelock.DEFAULT_ADMIN_ROLE(), deployer.address)) problems.push("Timelock: deployer is admin");
@@ -174,6 +185,7 @@ async function main() {
     deployedAt: new Date().toISOString(),
     startBlock: (await vault.deploymentTransaction()?.wait())?.blockNumber ?? null,
     usesMocks: Object.keys(mocks).length > 0,
+    openTestDeposits: openTestnet,
     roles: { multisig, keeper, riskReporter, treasury, timelockDelaySeconds: Number(timelockDelay) },
     contracts: {
       USDT: usdt,

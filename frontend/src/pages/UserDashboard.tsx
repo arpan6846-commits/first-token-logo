@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useAccount } from "wagmi";
 import { parseUnits, type Address } from "viem";
-import { contracts } from "../config";
+import { contracts, deployment, isTestnet } from "../config";
 import { useEvents, useProtocolData, useUserData, type ChainEvent } from "../hooks/useChainData";
 import { useTx } from "../hooks/useTx";
 import { Badge, Card, RiskMeter, Stat, TxLink, TxStatus } from "../components/ui";
@@ -228,6 +228,12 @@ function ActionPanel() {
 
       {tab === "stake" && (
         <>
+          {isTestnet && deployment?.contracts.MockUSDT && (
+            <button className="btn-ghost small" disabled={!address || busy}
+              onClick={() => tx.send({ label: "Get 1,000 test USDT", address: contracts.usdt.address as Address, abi: contracts.usdt.abi, functionName: "mint", args: [address, parseUnits("1000", 18)] })}>
+              Get 1,000 test USDT (testnet only, no value)
+            </button>
+          )}
           {stakeBlock && <div className="notice">{stakeBlock}</div>}
           <button className="btn-primary" disabled={!!stakeBlock || !parsed || busy} onClick={stake}>
             {u && parsed && u.allowance < parsed ? "Approve & stake" : "Stake USDT"}
