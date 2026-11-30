@@ -1,0 +1,890 @@
+TAP version 13
+# Subtest: 1. INR 10,000 initial capital
+    # Subtest: appears correctly with the 5,000 / 2,000 / 3,000 allocation (simulation book)
+    ok 1 - appears correctly with the 5,000 / 2,000 / 3,000 allocation (simulation book)
+      ---
+      duration_ms: 4.272555
+      type: 'test'
+      ...
+    # Subtest: production book is NOT pre-funded: real balances only come from owner deposits confirmed by reconciliation
+    ok 2 - production book is NOT pre-funded: real balances only come from owner deposits confirmed by reconciliation
+      ---
+      duration_ms: 0.322848
+      type: 'test'
+      ...
+    1..2
+ok 1 - 1. INR 10,000 initial capital
+  ---
+  duration_ms: 5.287098
+  type: 'suite'
+  ...
+# Subtest: 2. Simulated trades never alter real cash balances
+    # Subtest: simulation fills do not touch the production book even on a shared database
+    ok 1 - simulation fills do not touch the production book even on a shared database
+      ---
+      duration_ms: 25.689685
+      type: 'test'
+      ...
+    # Subtest: the production ledger refuses SIMULATED / PAPER_FEED data
+    ok 2 - the production ledger refuses SIMULATED / PAPER_FEED data
+      ---
+      duration_ms: 0.71776
+      type: 'test'
+      ...
+    # Subtest: production cannot be wired to a paper/simulation adapter
+    ok 3 - production cannot be wired to a paper/simulation adapter
+      ---
+      duration_ms: 1.542989
+      type: 'test'
+      ...
+    1..3
+ok 2 - 2. Simulated trades never alter real cash balances
+  ---
+  duration_ms: 28.24233
+  type: 'suite'
+  ...
+# Subtest: 3. Real orders require actual broker confirmation
+    # Subtest: order is OPEN/FILLED only after the venue returns an order id; manual mode waits for the owner
+    ok 1 - order is OPEN/FILLED only after the venue returns an order id; manual mode waits for the owner
+      ---
+      duration_ms: 4.301685
+      type: 'test'
+      ...
+    # Subtest: first live order needs the typed confirmation phrase
+    ok 2 - first live order needs the typed confirmation phrase
+      ---
+      duration_ms: 1.629737
+      type: 'test'
+      ...
+    # Subtest: a timeout is UNKNOWN and is resolved by client order id — never re-sent
+    ok 3 - a timeout is UNKNOWN and is resolved by client order id — never re-sent
+      ---
+      duration_ms: 2.374033
+      type: 'test'
+      ...
+    # Subtest: a timeout before the venue accepted stays UNKNOWN (no blind retry)
+    ok 4 - a timeout before the venue accepted stays UNKNOWN (no blind retry)
+      ---
+      duration_ms: 3.053303
+      type: 'test'
+      ...
+    1..4
+ok 3 - 3. Real orders require actual broker confirmation
+  ---
+  duration_ms: 11.723866
+  type: 'suite'
+  ...
+# Subtest: 4. Partial fills and rejected orders
+    # Subtest: partial fill then cancel: holdings and cash reflect only the filled quantity
+    ok 1 - partial fill then cancel: holdings and cash reflect only the filled quantity
+      ---
+      duration_ms: 2.243038
+      type: 'test'
+      ...
+    # Subtest: partial fill that completes later becomes FILLED with a weighted average price
+    ok 2 - partial fill that completes later becomes FILLED with a weighted average price
+      ---
+      duration_ms: 3.385602
+      type: 'test'
+      ...
+    # Subtest: venue rejection leaves no fill and no cash change
+    ok 3 - venue rejection leaves no fill and no cash change
+      ---
+      duration_ms: 1.991923
+      type: 'test'
+      ...
+    1..3
+ok 4 - 4. Partial fills and rejected orders
+  ---
+  duration_ms: 7.791574
+  type: 'suite'
+  ...
+# Subtest: 5. Duplicate orders cannot be created by retrying
+    # Subtest: same idempotency key returns the original order; venue called once
+    ok 1 - same idempotency key returns the original order; venue called once
+      ---
+      duration_ms: 2.060414
+      type: 'test'
+      ...
+    # Subtest: concurrent retries still produce one order
+    ok 2 - concurrent retries still produce one order
+      ---
+      duration_ms: 2.711323
+      type: 'test'
+      ...
+    # Subtest: replayed venue trades are recorded once (one fill, one ledger entry)
+    ok 3 - replayed venue trades are recorded once (one fill, one ledger entry)
+      ---
+      duration_ms: 3.363985
+      type: 'test'
+      ...
+    1..3
+ok 5 - 5. Duplicate orders cannot be created by retrying
+  ---
+  duration_ms: 8.368489
+  type: 'suite'
+  ...
+# Subtest: 6. Profits are recorded only from verified executions
+    # Subtest: unreconciled production fills are excluded from eligible profit until reconciliation
+    ok 1 - unreconciled production fills are excluded from eligible profit until reconciliation
+      ---
+      duration_ms: 3.794389
+      type: 'test'
+      ...
+    # Subtest: unrealized gains never count
+    ok 2 - unrealized gains never count
+      ---
+      duration_ms: 3.306659
+      type: 'test'
+      ...
+    # Subtest: equity sells are not eligible before T+1 settlement
+    ok 3 - equity sells are not eligible before T+1 settlement
+      ---
+      duration_ms: 4.205021
+      type: 'test'
+      ...
+    1..3
+ok 6 - 6. Profits are recorded only from verified executions
+  ---
+  duration_ms: 11.444906
+  type: 'suite'
+  ...
+# Subtest: 7. Fees and losses reduce actual equity
+    # Subtest: equity after a losing round trip = capital − price loss − all fees
+    ok 1 - equity after a losing round trip = capital − price loss − all fees
+      ---
+      duration_ms: 1.831519
+      type: 'test'
+      ...
+    1..1
+ok 7 - 7. Fees and losses reduce actual equity
+  ---
+  duration_ms: 1.905695
+  type: 'suite'
+  ...
+# Subtest: 8. Compounding works from eligible actual profits
+    # Subtest: reinvests the configured share of new net profit; net equity unchanged by compounding
+    ok 1 - reinvests the configured share of new net profit; net equity unchanged by compounding
+      ---
+      duration_ms: 5.204532
+      type: 'test'
+      ...
+    # Subtest: losses below the high-water mark prevent compounding
+    ok 2 - losses below the high-water mark prevent compounding
+      ---
+      duration_ms: 2.947361
+      type: 'test'
+      ...
+    1..2
+ok 8 - 8. Compounding works from eligible actual profits
+  ---
+  duration_ms: 8.263106
+  type: 'suite'
+  ...
+# Subtest: 9. Risk limits block unsafe orders
+    # Subtest: blocks: risk per trade > 0.5%
+    ok 1 - blocks: risk per trade > 0.5%
+      ---
+      duration_ms: 0.977149
+      type: 'test'
+      ...
+    # Subtest: blocks: missing stop
+    ok 2 - blocks: missing stop
+      ---
+      duration_ms: 0.841979
+      type: 'test'
+      ...
+    # Subtest: blocks: exposure > 50% / allocation
+    ok 3 - blocks: exposure > 50% / allocation
+      ---
+      duration_ms: 0.80281
+      type: 'test'
+      ...
+    # Subtest: blocks: leverage
+    ok 4 - blocks: leverage
+      ---
+      duration_ms: 0.703556
+      type: 'test'
+      ...
+    # Subtest: blocks: short selling
+    ok 5 - blocks: short selling
+      ---
+      duration_ms: 0.724
+      type: 'test'
+      ...
+    # Subtest: blocks: timeframe below 5m
+    ok 6 - blocks: timeframe below 5m
+      ---
+      duration_ms: 0.680355
+      type: 'test'
+      ...
+    # Subtest: blocks: price outside prop-desk universe
+    ok 7 - blocks: price outside prop-desk universe
+      ---
+      duration_ms: 0.811403
+      type: 'test'
+      ...
+    # Subtest: blocks new entries after the daily loss stop (and latches a halt)
+    ok 8 - blocks new entries after the daily loss stop (and latches a halt)
+      ---
+      duration_ms: 8.478132
+      type: 'test'
+      ...
+    # Subtest: blocks production orders when session expired, balances unreconciled, or venue down
+    ok 9 - blocks production orders when session expired, balances unreconciled, or venue down
+      ---
+      duration_ms: 1.116107
+      type: 'test'
+      ...
+    # Subtest: blocks production orders before Phase 5 and when live trading is disabled
+    ok 10 - blocks production orders before Phase 5 and when live trading is disabled
+      ---
+      duration_ms: 0.909919
+      type: 'test'
+      ...
+    # Subtest: with DEFAULT settings, small trades whose costs dominate the risk are rejected (cost finding)
+    ok 11 - with DEFAULT settings, small trades whose costs dominate the risk are rejected (cost finding)
+      ---
+      duration_ms: 0.670424
+      type: 'test'
+      ...
+    # Subtest: the AI actor cannot submit orders
+    ok 12 - the AI actor cannot submit orders
+      ---
+      duration_ms: 0.729319
+      type: 'test'
+      ...
+    1..12
+ok 9 - 9. Risk limits block unsafe orders
+  ---
+  duration_ms: 17.885119
+  type: 'suite'
+  ...
+# Subtest: 10. Emergency stop prevents new orders
+    # Subtest: kill switch blocks entries and cancels open orders; only the owner can release it
+    ok 1 - kill switch blocks entries and cancels open orders; only the owner can release it
+      ---
+      duration_ms: 1.79125
+      type: 'test'
+      ...
+    # Subtest: protective stop exits of existing positions are still allowed while the kill switch is on
+    ok 2 - protective stop exits of existing positions are still allowed while the kill switch is on
+      ---
+      duration_ms: 2.199176
+      type: 'test'
+      ...
+    1..2
+ok 10 - 10. Emergency stop prevents new orders
+  ---
+  duration_ms: 4.122357
+  type: 'suite'
+  ...
+# Subtest: 11. Missing market data prevents execution
+    # Subtest: no quote → rejected
+    ok 1 - no quote → rejected
+      ---
+      duration_ms: 0.811336
+      type: 'test'
+      ...
+    # Subtest: stale quote → rejected
+    ok 2 - stale quote → rejected
+      ---
+      duration_ms: 0.807366
+      type: 'test'
+      ...
+    # Subtest: signal engine rejects stale / incomplete candles
+    ok 3 - signal engine rejects stale / incomplete candles
+      ---
+      duration_ms: 1.281055
+      type: 'test'
+      ...
+    1..3
+ok 11 - 11. Missing market data prevents execution
+  ---
+  duration_ms: 3.023494
+  type: 'suite'
+  ...
+# Subtest: 12. The 10% daily target is never represented as guaranteed
+    # Subtest: risk decisions do not depend on the target
+    ok 1 - risk decisions do not depend on the target
+      ---
+      duration_ms: 3.83433
+      type: 'test'
+      ...
+    # Subtest: no screen, doc or report contains guarantee language about returns
+    ok 2 - no screen, doc or report contains guarantee language about returns
+      ---
+      duration_ms: 6.22043
+      type: 'test'
+      ...
+    # Subtest: every UI use of the daily target goes through the TargetProgress component with the disclaimer
+    ok 3 - every UI use of the daily target goes through the TargetProgress component with the disclaimer
+      ---
+      duration_ms: 0.861838
+      type: 'test'
+      ...
+    1..3
+ok 12 - 12. The 10% daily target is never represented as guaranteed
+  ---
+  duration_ms: 11.112202
+  type: 'suite'
+  ...
+# Subtest: Kite adapter
+    # Subtest: places CNC limit orders with tag, auth header and form encoding
+    ok 1 - places CNC limit orders with tag, auth header and form encoding
+      ---
+      duration_ms: 49.072404
+      type: 'test'
+      ...
+    # Subtest: refuses MIS/leveraged products and non-integer equity qty locally
+    ok 2 - refuses MIS/leveraged products and non-integer equity qty locally
+      ---
+      duration_ms: 0.572378
+      type: 'test'
+      ...
+    # Subtest: 5xx / timeout on placement ⇒ outcome unknown (never treated as rejected)
+    ok 3 - 5xx / timeout on placement ⇒ outcome unknown (never treated as rejected)
+      ---
+      duration_ms: 1.061658
+      type: 'test'
+      ...
+    # Subtest: finds orders by tag and maps partial fills
+    ok 4 - finds orders by tag and maps partial fills
+      ---
+      duration_ms: 0.965414
+      type: 'test'
+      ...
+    # Subtest: session and postback checksums
+    ok 5 - session and postback checksums
+      ---
+      duration_ms: 0.968664
+      type: 'test'
+      ...
+    # Subtest: parses ticker binary packets
+    ok 6 - parses ticker binary packets
+      ---
+      duration_ms: 2.700809
+      type: 'test'
+      ...
+    1..6
+ok 13 - Kite adapter
+  ---
+  duration_ms: 56.332228
+  type: 'suite'
+  ...
+# Subtest: CoinDCX adapter
+    # Subtest: signs the exact JSON body with HMAC-SHA256 and sends spot limit orders with client_order_id
+    ok 1 - signs the exact JSON body with HMAC-SHA256 and sends spot limit orders with client_order_id
+      ---
+      duration_ms: 1.18607
+      type: 'test'
+      ...
+    # Subtest: refuses non-INR and non-spot orders locally
+    ok 2 - refuses non-INR and non-spot orders locally
+      ---
+      duration_ms: 0.398019
+      type: 'test'
+      ...
+    # Subtest: maps trade history including fees
+    ok 3 - maps trade history including fees
+      ---
+      duration_ms: 0.795943
+      type: 'test'
+      ...
+    # Subtest: auth failure is classified as AUTH
+    ok 4 - auth failure is classified as AUTH
+      ---
+      duration_ms: 0.637524
+      type: 'test'
+      ...
+    1..4
+ok 14 - CoinDCX adapter
+  ---
+  duration_ms: 3.258665
+  type: 'suite'
+  ...
+# Subtest: signed internal webhooks
+    # Subtest: accepts valid, rejects tampered, stale and replayed requests
+    ok 1 - accepts valid, rejects tampered, stale and replayed requests
+      ---
+      duration_ms: 1.214725
+      type: 'test'
+      ...
+    1..1
+ok 15 - signed internal webhooks
+  ---
+  duration_ms: 1.288523
+  type: 'suite'
+  ...
+# Subtest: strategy settings (owner customisation)
+    # Subtest: has rulebook defaults and validates every field
+    ok 1 - has rulebook defaults and validates every field
+      ---
+      duration_ms: 1.992517
+      type: 'test'
+      ...
+    # Subtest: loosening strategy changes wait for the next trading day; tightening applies now; partial patches merge
+    ok 2 - loosening strategy changes wait for the next trading day; tightening applies now; partial patches merge
+      ---
+      duration_ms: 0.592867
+      type: 'test'
+      ...
+    # Subtest: supports 10m and 30m timeframes and an owner HTF override
+    ok 3 - supports 10m and 30m timeframes and an owner HTF override
+      ---
+      duration_ms: 0.113539
+      type: 'test'
+      ...
+    # Subtest: two loosening changes on the same day both apply the next day
+    ok 4 - two loosening changes on the same day both apply the next day
+      ---
+      duration_ms: 13.271975
+      type: 'test'
+      ...
+    # Subtest: a tightening made after a scheduled loosening survives when the loosening applies
+    ok 5 - a tightening made after a scheduled loosening survives when the loosening applies
+      ---
+      duration_ms: 2.237701
+      type: 'test'
+      ...
+    1..5
+ok 16 - strategy settings (owner customisation)
+  ---
+  duration_ms: 18.978348
+  type: 'suite'
+  ...
+# Subtest: risk engine enforces the strategy profile
+    # Subtest: trading window, trades per day, open positions and allowed sectors
+    ok 1 - trading window, trades per day, open positions and allowed sectors
+      ---
+      duration_ms: 15.8076
+      type: 'test'
+      ...
+    1..1
+ok 17 - risk engine enforces the strategy profile
+  ---
+  duration_ms: 16.007813
+  type: 'suite'
+  ...
+# Subtest: stock universe
+    # Subtest: all-NSE mode keeps the price band and liquidity floor, most liquid first, capped
+    ok 1 - all-NSE mode keeps the price band and liquidity floor, most liquid first, capped
+      ---
+      duration_ms: 0.527422
+      type: 'test'
+      ...
+    # Subtest: watchlist mode uses the owner list (or every loaded instrument when empty)
+    ok 2 - watchlist mode uses the owner list (or every loaded instrument when empty)
+      ---
+      duration_ms: 0.168264
+      type: 'test'
+      ...
+    1..2
+ok 18 - stock universe
+  ---
+  duration_ms: 0.95426
+  type: 'suite'
+  ...
+# Subtest: autonomous mode
+    # Subtest: needs typed consent from the owner; auto mode starts the next trading day; system cannot arm before
+    ok 1 - needs typed consent from the owner; auto mode starts the next trading day; system cannot arm before
+      ---
+      duration_ms: 2.262089
+      type: 'test'
+      ...
+    # Subtest: runs end to end: auto-arms, trades the confirmed break, journals pre/live/post trade and reviews the day
+    ok 2 - runs end to end: auto-arms, trades the confirmed break, journals pre/live/post trade and reviews the day
+      ---
+      duration_ms: 20.792379
+      type: 'test'
+      ...
+    # Subtest: respects the daily trade cap and never arms two signals on one symbol
+    ok 3 - respects the daily trade cap and never arms two signals on one symbol
+      ---
+      duration_ms: 9.287909
+      type: 'test'
+      ...
+    # Subtest: production autonomy needs Phase 5, live trading, first-order confirmation and today's owner check-in
+    ok 4 - production autonomy needs Phase 5, live trading, first-order confirmation and today's owner check-in
+      ---
+      duration_ms: 2.169071
+      type: 'test'
+      ...
+    # Subtest: revoking is immediate, cancels auto-armed signals and also clears a scheduled switch to auto
+    ok 5 - revoking is immediate, cancels auto-armed signals and also clears a scheduled switch to auto
+      ---
+      duration_ms: 6.527677
+      type: 'test'
+      ...
+    1..5
+ok 19 - autonomous mode
+  ---
+  duration_ms: 41.286267
+  type: 'suite'
+  ...
+# Subtest: exit modes
+    # Subtest: target mode never moves the stop
+    ok 1 - target mode never moves the stop
+      ---
+      duration_ms: 0.132487
+      type: 'test'
+      ...
+    # Subtest: breakeven after 1R moves the stop to entry + costs, only once 1R is reached
+    ok 2 - breakeven after 1R moves the stop to entry + costs, only once 1R is reached
+      ---
+      duration_ms: 0.070354
+      type: 'test'
+      ...
+    # Subtest: trailing 1R follows the high and never lowers the stop
+    ok 3 - trailing 1R follows the high and never lowers the stop
+      ---
+      duration_ms: 0.043319
+      type: 'test'
+      ...
+    # Subtest: the engine raises the stop of an open position and journals it
+    ok 4 - the engine raises the stop of an open position and journals it
+      ---
+      duration_ms: 2.420354
+      type: 'test'
+      ...
+    1..4
+ok 20 - exit modes
+  ---
+  duration_ms: 2.814854
+  type: 'suite'
+  ...
+# Subtest: pullback entry mode
+    # Subtest: plans the entry inside the build-up and places a resting limit there once armed
+    ok 1 - plans the entry inside the build-up and places a resting limit there once armed
+      ---
+      duration_ms: 8.620739
+      type: 'test'
+      ...
+    1..1
+ok 21 - pullback entry mode
+  ---
+  duration_ms: 8.686098
+  type: 'suite'
+  ...
+# Subtest: phase waivers
+    # Subtest: need the typed risk acceptance and only cover phases 3 and 4
+    ok 1 - need the typed risk acceptance and only cover phases 3 and 4
+      ---
+      duration_ms: 5.272419
+      type: 'test'
+      ...
+    1..1
+ok 22 - phase waivers
+  ---
+  duration_ms: 5.38134
+  type: 'suite'
+  ...
+# Subtest: skill review
+    # Subtest: suggests changes from enough evidence but never changes settings
+    ok 1 - suggests changes from enough evidence but never changes settings
+      ---
+      duration_ms: 1.231754
+      type: 'test'
+      ...
+    1..1
+ok 23 - skill review
+  ---
+  duration_ms: 1.291033
+  type: 'suite'
+  ...
+#   synthetic HCLTECH: 428 evaluations, 0 validated
+#   synthetic SOLINR backtest: 0 trades, win 0%, net ₹0, maxDD 0%
+# Subtest: hash
+    # Subtest: sha256 and hmac match node:crypto
+    ok 1 - sha256 and hmac match node:crypto
+      ---
+      duration_ms: 21.755923
+      type: 'test'
+      ...
+    1..1
+ok 24 - hash
+  ---
+  duration_ms: 22.389668
+  type: 'suite'
+  ...
+# Subtest: ledger
+    # Subtest: rejects unbalanced, zero and fractional lines
+    ok 1 - rejects unbalanced, zero and fractional lines
+      ---
+      duration_ms: 0.866467
+      type: 'test'
+      ...
+    # Subtest: is idempotent and append-only
+    ok 2 - is idempotent and append-only
+      ---
+      duration_ms: 0.800713
+      type: 'test'
+      ...
+    # Subtest: hash chain detects tampering
+    ok 3 - hash chain detects tampering
+      ---
+      duration_ms: 11.623979
+      type: 'test'
+      ...
+    1..3
+ok 25 - ledger
+  ---
+  duration_ms: 13.616189
+  type: 'suite'
+  ...
+# Subtest: settings governance
+    # Subtest: AI / system / worker cannot change settings
+    ok 1 - AI / system / worker cannot change settings
+      ---
+      duration_ms: 0.394434
+      type: 'test'
+      ...
+    # Subtest: risk changes need the typed confirmation
+    ok 2 - risk changes need the typed confirmation
+      ---
+      duration_ms: 0.624659
+      type: 'test'
+      ...
+    # Subtest: loosening is deferred to the next trading day; hard ceilings cannot be exceeded
+    ok 3 - loosening is deferred to the next trading day; hard ceilings cannot be exceeded
+      ---
+      duration_ms: 0.540939
+      type: 'test'
+      ...
+    1..3
+ok 26 - settings governance
+  ---
+  duration_ms: 6.136397
+  type: 'suite'
+  ...
+# Subtest: market hours & settlement
+    # Subtest: NSE open/closed and T+1
+    ok 1 - NSE open/closed and T+1
+      ---
+      duration_ms: 0.547794
+      type: 'test'
+      ...
+    1..1
+ok 27 - market hours & settlement
+  ---
+  duration_ms: 0.692255
+  type: 'suite'
+  ...
+# Subtest: fees
+    # Subtest: equity delivery: STT both sides, stamp on buy, DP on sell; crypto: TDS only on sell
+    ok 1 - equity delivery: STT both sides, stamp on buy, DP on sell; crypto: TDS only on sell
+      ---
+      duration_ms: 0.268839
+      type: 'test'
+      ...
+    1..1
+ok 28 - fees
+  ---
+  duration_ms: 0.384455
+  type: 'suite'
+  ...
+# Subtest: prop desk math
+    # Subtest: R:R with reverse check (long and short)
+    ok 1 - R:R with reverse check (long and short)
+      ---
+      duration_ms: 0.334151
+      type: 'test'
+      ...
+    # Subtest: qty with reverse check
+    ok 2 - qty with reverse check
+      ---
+      duration_ms: 0.119951
+      type: 'test'
+      ...
+    # Subtest: daily risk tiers never exceed 1% and default to lowest tier without sample
+    ok 3 - daily risk tiers never exceed 1% and default to lowest tier without sample
+      ---
+      duration_ms: 0.116766
+      type: 'test'
+      ...
+    # Subtest: pyramid adds shrink; P/E spread rule is the course rule
+    ok 4 - pyramid adds shrink; P/E spread rule is the course rule
+      ---
+      duration_ms: 1.07017
+      type: 'test'
+      ...
+    # Subtest: stock scoring rejects against-sector and range-bound names
+    ok 5 - stock scoring rejects against-sector and range-bound names
+      ---
+      duration_ms: 0.105951
+      type: 'test'
+      ...
+    # Subtest: Final Check has 100 items; manual items pending block a pass until ticked
+    ok 6 - Final Check has 100 items; manual items pending block a pass until ticked
+      ---
+      duration_ms: 0.924692
+      type: 'test'
+      ...
+    # Subtest: sizing respects risk incl. costs and the notional cap
+    ok 7 - sizing respects risk incl. costs and the notional cap
+      ---
+      duration_ms: 0.383646
+      type: 'test'
+      ...
+    1..7
+ok 29 - prop desk math
+  ---
+  duration_ms: 3.254251
+  type: 'suite'
+  ...
+# Subtest: price action
+    # Subtest: retracement classes follow the rulebook bands
+    ok 1 - retracement classes follow the rulebook bands
+      ---
+      duration_ms: 0.104814
+      type: 'test'
+      ...
+    # Subtest: detects a 4-touch range
+    ok 2 - detects a 4-touch range
+      ---
+      duration_ms: 0.484827
+      type: 'test'
+      ...
+    # Subtest: territory: sustained break of a reacted high → BUYERS; initiator break flips to SELLERS
+    ok 3 - territory: sustained break of a reacted high → BUYERS; initiator break flips to SELLERS
+      ---
+      duration_ms: 0.640487
+      type: 'test'
+      ...
+    1..3
+ok 30 - price action
+  ---
+  duration_ms: 1.333788
+  type: 'suite'
+  ...
+# Subtest: signal pipeline on synthetic data
+    # Subtest: every VALIDATED signal respects stop < entry < target, risk caps and net R:R; manual Final Check items stay pending
+    ok 1 - every VALIDATED signal respects stop < entry < target, risk caps and net R:R; manual Final Check items stay pending
+      ---
+      duration_ms: 936.550542
+      type: 'test'
+      ...
+    # Subtest: backtest runs without look-ahead and reports caveats
+    ok 2 - backtest runs without look-ahead and reports caveats
+      ---
+      duration_ms: 291.416363
+      type: 'test'
+      ...
+    1..2
+ok 31 - signal pipeline on synthetic data
+  ---
+  duration_ms: 1228.074634
+  type: 'suite'
+  ...
+# Subtest: AI review can only make signals more conservative
+    # Subtest: rejects malformed output and never upgrades
+    ok 1 - rejects malformed output and never upgrades
+      ---
+      duration_ms: 0.348302
+      type: 'test'
+      ...
+    1..1
+ok 32 - AI review can only make signals more conservative
+  ---
+  duration_ms: 0.409734
+  type: 'suite'
+  ...
+#   e2e: entry 124.675 x19, exit 140.325, realized ₹297.36, fees ₹21.5, tax reserve ₹86.95, reinvested ₹94.45
+# Subtest: end-to-end on a scripted rulebook setup (simulation)
+    # Subtest: validates, waits for confirmation, fills, exits at the price-action target and compounds verified profit
+    ok 1 - validates, waits for confirmation, fills, exits at the price-action target and compounds verified profit
+      ---
+      duration_ms: 44.201832
+      type: 'test'
+      ...
+    # Subtest: an armed signal expires when the setup is invalidated (close below stop) and never trades
+    ok 2 - an armed signal expires when the setup is invalidated (close below stop) and never trades
+      ---
+      duration_ms: 11.248593
+      type: 'test'
+      ...
+    # Subtest: production signals cannot be armed without the Final Check (manual items + written journal)
+    ok 3 - production signals cannot be armed without the Final Check (manual items + written journal)
+      ---
+      duration_ms: 3.134727
+      type: 'test'
+      ...
+    1..3
+ok 33 - end-to-end on a scripted rulebook setup (simulation)
+  ---
+  duration_ms: 59.453115
+  type: 'suite'
+  ...
+# Subtest: Base44Repo mapping
+    # Subtest: maps id⇄uid, paginates, enforces unique keys and append-only rules
+    ok 1 - maps id⇄uid, paginates, enforces unique keys and append-only rules
+      ---
+      duration_ms: 203.005898
+      type: 'test'
+      ...
+    # Subtest: the full engine runs on Base44Repo (orders, fills, ledger chain, audit chain)
+    ok 2 - the full engine runs on Base44Repo (orders, fills, ledger chain, audit chain)
+      ---
+      duration_ms: 15.516258
+      type: 'test'
+      ...
+    1..2
+ok 34 - Base44Repo mapping
+  ---
+  duration_ms: 219.36219
+  type: 'suite'
+  ...
+# Subtest: worker ⇄ gateway protocol
+    # Subtest: signed requests work; unsigned/tampered requests are refused
+    ok 1 - signed requests work; unsigned/tampered requests are refused
+      ---
+      duration_ms: 110.875729
+      type: 'test'
+      ...
+    1..1
+ok 35 - worker ⇄ gateway protocol
+  ---
+  duration_ms: 111.042747
+  type: 'suite'
+  ...
+# Subtest: owner commands executed by the worker
+    # Subtest: verifies signatures and refuses tampered or stale commands
+    ok 1 - verifies signatures and refuses tampered or stale commands
+      ---
+      duration_ms: 1.700862
+      type: 'test'
+      ...
+    # Subtest: kill switch command blocks orders; journal and settings commands go through owner rules
+    ok 2 - kill switch command blocks orders; journal and settings commands go through owner rules
+      ---
+      duration_ms: 2.070778
+      type: 'test'
+      ...
+    1..2
+ok 36 - owner commands executed by the worker
+  ---
+  duration_ms: 3.951788
+  type: 'suite'
+  ...
+# Subtest: entity schemas match engine records (no drift)
+    # Subtest: every field written by the engine exists in the Base44 entity schema
+    ok 1 - every field written by the engine exists in the Base44 entity schema
+      ---
+      duration_ms: 10.28679
+      type: 'test'
+      ...
+    1..1
+ok 37 - entity schemas match engine records (no drift)
+  ---
+  duration_ms: 10.44317
+  type: 'suite'
+  ...
+1..37
+# tests 103
+# suites 37
+# pass 103
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1969.029681
