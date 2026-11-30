@@ -2,6 +2,7 @@
 declare namespace Deno {
   const env: { get(k: string): string | undefined };
   function serve(h: (req: Request) => Response | Promise<Response>): unknown;
+  function readTextFile(path: string): Promise<string>;
   function exit(code?: number): never;
   function addSignalListener(sig: string, h: () => void): void;
 }

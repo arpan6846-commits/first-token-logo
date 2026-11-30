@@ -154,6 +154,16 @@
     "isRangeTrade": {
       "type": "boolean"
     },
+    "entryMode": {
+      "type": "string",
+      "enum": [
+        "break_confirm",
+        "pullback_limit"
+      ]
+    },
+    "autoApprovedAt": {
+      "type": "integer"
+    },
     "ownerApprovedAt": {
       "type": "integer"
     },

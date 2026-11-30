@@ -35,7 +35,7 @@ export function mapCoindcxStatus(s: string, total: number, remaining: number): V
 interface CdxOrder { id: string; client_order_id?: string; market: string; side: 'buy' | 'sell'; status: string; total_quantity: number; remaining_quantity: number; avg_price: number; fee_amount: number; updated_at: number; created_at: number }
 interface CdxTrade { id: number; order_id: string; side: 'buy' | 'sell'; fee_amount: number; quantity: number; price: number; symbol: string; timestamp: number }
 
-const TF: Partial<Record<Timeframe, string>> = { '5m': '5m', '15m': '15m', '1h': '1h', '4h': '4h', '1d': '1d' };
+const TF: Partial<Record<Timeframe, string>> = { '5m': '5m', '15m': '15m', '30m': '30m', '1h': '1h', '4h': '4h', '1d': '1d' };
 
 export class CoinDCXAdapter implements VenueAdapter {
   readonly venue = 'COINDCX' as const;

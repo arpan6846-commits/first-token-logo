@@ -13,10 +13,16 @@ import {
 } from './priceAction.ts';
 import { evaluateFinalCheck, journalCoversPreTrade, liquidityCrunchScore, rewardRisk, type FinalCheckFacts } from './propDesk.ts';
 import { sizePosition } from './risk.ts';
-import type { AISignal, Candle, DataSource, Environment, Instrument, JournalEntry, Quote, StrategySettings, Timeframe } from './types.ts';
+import { defaultStrategy } from './settings.ts';
+import type { AISignal, Candle, DataSource, Environment, Instrument, JournalEntry, Quote, StrategyProfile, StrategySettings, Timeframe } from './types.ts';
 import { TIMEFRAME_MINUTES } from './types.ts';
 
-export const HTF_OF: Record<Timeframe, Timeframe> = { '5m': '15m', '15m': '1h', '1h': '4h', '4h': '1d', '1d': '1w', '1w': '1M', '1M': '1M' };
+export const HTF_OF: Record<Timeframe, Timeframe> = { '5m': '15m', '10m': '30m', '15m': '1h', '30m': '1h', '1h': '4h', '4h': '1d', '1d': '1w', '1w': '1M', '1M': '1M' };
+
+/** The territory timeframe for a trading timeframe: the owner's override, else the rulebook's one-above. */
+export function htfFor(ttf: Timeframe, st?: Pick<StrategyProfile, 'htfOverride'>): Timeframe {
+  return st?.htfOverride ?? HTF_OF[ttf];
+}
 
 export interface SignalContext {
   sectorSide?: Territory['side'];       // sector index territory on the same TF/date
@@ -62,15 +68,15 @@ export interface Analysis {
   lastCandleKind: string;
 }
 
-export function analyze(ttfCandles: Candle[], htfCandles: Candle[]): Analysis {
-  const terr = territory(htfCandles, 2);
+export function analyze(ttfCandles: Candle[], htfCandles: Candle[], opts: { minTouches?: number; sustain?: number } = {}): Analysis {
+  const terr = territory(htfCandles, opts.sustain ?? 2);
   const ttfTerr = territory(ttfCandles, 2);
   const ls = legs(ttfCandles, 2);
   const seq = momentumSequence(ls, 'UP');
   const v = detectBullishV(ttfCandles, 60);
   let buildUp: RangeInfo | null = null;
   if (v) {
-    const r = detectRange(ttfCandles, { minTouches: 4, minBars: 6, maxBars: 30, maxHeightAtr: 3 });
+    const r = detectRange(ttfCandles, { minTouches: Math.max(4, opts.minTouches ?? 4), minBars: 6, maxBars: 30, maxHeightAtr: 3 });
     if (r && r.startIdx >= v.completedIdx - 2) buildUp = r;
   }
   const atrV = lastAtr(ttfCandles);
@@ -90,7 +96,8 @@ export function buildSignal(input: SignalInput): AISignal {
   const reasons: string[] = [];
   const watch: string[] = [];
   const tfMs = TIMEFRAME_MINUTES[input.ttf] * 60_000;
-  const htf = HTF_OF[input.ttf];
+  const st: StrategyProfile = { ...defaultStrategy(), ...(s.strategy ?? {}) };
+  const htf = htfFor(input.ttf, st);
 
   // --- data freshness & completeness (never trade on stale or missing data) ---
   if (TIMEFRAME_MINUTES[input.ttf] < TIMEFRAME_MINUTES[s.minTimeframe]) reasons.push(`TF_TOO_LOW: ${input.ttf} < ${s.minTimeframe}`);
@@ -108,18 +115,21 @@ export function buildSignal(input: SignalInput): AISignal {
   else if (now - q.exchangeTs > s.maxQuoteAgeMs) reasons.push(`DATA_STALE: quote ${Math.round((now - q.exchangeTs) / 1000)}s old`);
   if (tc.some((c) => !(c.high >= Math.max(c.open, c.close) && c.low <= Math.min(c.open, c.close) && c.low > 0))) reasons.push('DATA_INVALID: malformed OHLC');
 
-  const a = tc.length >= 30 && hc.length >= 20 ? analyze(tc, hc) : undefined;
+  const a = tc.length >= 30 && hc.length >= 20 ? analyze(tc, hc, { minTouches: st.minBuildUpTouches, sustain: st.sustainCloses }) : undefined;
   const base: AISignal = {
     id: newId('sig', now), environment: input.environment, symbol: inst.symbol, venue: inst.venue, assetClass: inst.assetClass, side: 'BUY',
     timeframe: input.ttf, htf, entry: 0, stop: 0, target: 0, qty: 0, rr: 0, rrNetOfCosts: 0, plannedRiskPaise: 0, estFeesPaise: 0,
     estSlippagePaise: 0, rationale: [], invalidation: [], setupType: 'V + BUILD-UP (with HTF territory)', confidence: 0, status: 'REJECTED',
-    rejectionReasons: [], dataAsOf: last?.ts ?? 0, dataSource: input.dataSource, createdAt: now, sector: inst.sector,
+    rejectionReasons: [], dataAsOf: last?.ts ?? 0, dataSource: input.dataSource, createdAt: now, sector: inst.sector, entryMode: st.entryMode,
   };
   if (!a) return { ...base, rejectionReasons: [...reasons, 'NOT_ENOUGH_DATA_FOR_ANALYSIS'] };
 
   // --- territory & structure ---
   if (a.territory.side !== 'BUYERS') reasons.push(`TERRITORY: HTF ${htf} is ${a.territory.side === 'SELLERS' ? "sellers' territory" : 'undecided'} — long-only account stands aside (rulebook: trade only in territory direction)`);
-  if (input.ctx.sectorSide && input.ctx.sectorSide === 'SELLERS') reasons.push(`SECTOR: sector in sellers' territory — stock would be against sector`);
+  if (st.requireSectorAlignment && input.ctx.sectorSide === 'SELLERS') reasons.push(`SECTOR: sector in sellers' territory — stock would be against sector`);
+  if (inst.assetClass === 'EQUITY' && st.allowedSectors.length > 0 && !st.allowedSectors.includes(inst.sector ?? '')) reasons.push(`SECTOR_FILTER: ${inst.sector ?? 'unknown sector'} is not in your allowed sectors (${st.allowedSectors.join(', ')})`);
+  if (a.dominanceBuyers * 100 < st.minDominancePct) watch.push(`DOMINANCE: buyers' dominance ${(a.dominanceBuyers * 100).toFixed(0)}% < your minimum ${st.minDominancePct}%`);
+  if (a.territory.side === 'BUYERS' && a.territory.sustainedCloses < st.sustainCloses) watch.push(`SUSTAIN: ${a.territory.sustainedCloses} HTF closes beyond the breach (< ${st.sustainCloses})`);
   if (inst.assetClass === 'EQUITY' && q && (q.ltp < s.equityPriceMin || q.ltp > s.equityPriceMax)) reasons.push(`UNIVERSE: ₹${q.ltp} outside ₹${s.equityPriceMin}–₹${s.equityPriceMax}`);
   if (!a.v) watch.push('NO_V: sellers have not yet been driven back into their consolidation');
   if (a.v && !a.buildUp) watch.push('NO_BUILD_UP: V formed but no 4-touch build-up yet (no build-up = no trade)');
@@ -131,14 +141,16 @@ export function buildSignal(input: SignalInput): AISignal {
   let entry = 0, stop = 0, target = 0;
   if (a.v && a.buildUp && q) {
     const tick = inst.tickSize;
-    const buffer = Math.max(tick * 2, a.atr * 0.1);
-    entry = roundToTick(a.buildUp.top + tick, tick, 'up');
+    const buffer = Math.max(tick * 2, a.atr * st.stopBufferAtr);
+    entry = st.entryMode === 'pullback_limit'
+      ? roundToTick(a.buildUp.bottom + (a.buildUp.top - a.buildUp.bottom) * 0.25, tick, 'up')
+      : roundToTick(a.buildUp.top + tick, tick, 'up');
     const stopBase = a.v.type === 'LOPSIDED' ? a.buildUp.bottom : Math.min(a.v.extreme, a.buildUp.bottom);
     stop = roundToTick(stopBase - buffer, tick, 'down');
     const res = nextResistanceAbove(hc, entry) ?? nextResistanceAbove(tc, entry);
     if (res === undefined) reasons.push('NO_TARGET: no price-action level above entry (fixed R:R targets are forbidden)');
     else target = roundToTick(res - tick, tick, 'down');
-    if (q.ltp > entry + 0.5 * a.atr) watch.push(`MISSED: price ${q.ltp} already > 0.5 ATR above build-up break ${entry} — wait for pullback, don't chase`);
+    if (st.entryMode === 'break_confirm' && q.ltp > entry + st.maxChaseAtr * a.atr) watch.push(`MISSED: price ${q.ltp} already > ${st.maxChaseAtr} ATR above build-up break ${entry} — wait for pullback, don't chase`);
   }
 
   let qty = 0, plannedRisk = 0, fees = 0, slip = 0, rrNet = 0;
@@ -184,7 +196,9 @@ export function buildSignal(input: SignalInput): AISignal {
     'Who expands / loses?': `Buyers' share ${(a.dominanceBuyers * 100).toFixed(0)}%; sellers' push to ${fmt(a.v?.extreme)} was absorbed`,
     'Strong reaction in own area?': a.v ? `Yes — ${a.v.type} V back into ${fmt(a.v.zoneBottom)}` : 'Not yet',
     'Pattern?': a.buildUp ? `Build-up ${a.buildUp.sequence} at ${fmt(a.buildUp.bottom)}–${fmt(a.buildUp.top)}` : 'None',
-    'Entry?': entry ? `Conservative: ${input.ttf} close above ${fmt(entry - inst.tickSize)} then limit ≤ ${fmt(entry)}; stop ${fmt(stop)}; target ${fmt(target)}` : 'No entry',
+    'Entry?': !entry ? 'No entry' : st.entryMode === 'pullback_limit'
+      ? `Pullback: resting limit ${fmt(entry)} inside the build-up (lower 25%); stop ${fmt(stop)}; target ${fmt(target)}`
+      : `Conservative: ${input.ttf} close above ${fmt(entry - inst.tickSize)} then limit ≤ ${fmt(entry)}; stop ${fmt(stop)}; target ${fmt(target)}`,
   };
 
   // --- Final Check facts ---
@@ -197,19 +211,20 @@ export function buildSignal(input: SignalInput): AISignal {
     priceInUniverse: true,
     priceUniverse: inst.assetClass === 'CRYPTO' || (!!q && q.ltp >= s.equityPriceMin && q.ltp <= s.equityPriceMax),
     tightSpread: spreadPct === undefined ? false : spreadPct <= (inst.assetClass === 'EQUITY' ? 0.1 : 0.3),
-    notScreener: true, niftyRead: input.ctx.indexSide !== undefined, sectorGrid: input.ctx.sectorSide !== undefined,
-    sectorBreachMarked: input.ctx.sectorSide !== undefined, notAgainstSector: input.ctx.sectorSide !== undefined && input.ctx.sectorSide !== 'SELLERS',
-    primaryPick: t.side === 'BUYERS' && input.ctx.sectorSide === 'BUYERS' && !!a.v, noShort: true, noLiquidityCrunch: !a.crunch,
+    notScreener: true, niftyRead: input.ctx.indexSide !== undefined, sectorGrid: !st.requireSectorAlignment || input.ctx.sectorSide !== undefined,
+    sectorBreachMarked: !st.requireSectorAlignment || input.ctx.sectorSide !== undefined,
+    notAgainstSector: !st.requireSectorAlignment || (input.ctx.sectorSide !== undefined && input.ctx.sectorSide !== 'SELLERS'),
+    primaryPick: t.side === 'BUYERS' && (!st.requireSectorAlignment || input.ctx.sectorSide === 'BUYERS') && !!a.v, noShort: true, noLiquidityCrunch: !a.crunch,
     sectorCap: input.ctx.sectorTradesToday < s.maxTradesPerSector, writtenReasons: journal.writtenReasons, againstMePlan: journal.againstMePlan,
     profileScenario: journal.profileScenario, volatilityKnown: true, notQuiet: true, filtered: input.ctx.tradesToday < 3,
-    htfOneAbove: HTF_OF[input.ttf] === htf, initiatorMarked: t.initiatorIdx !== undefined, levelImportant: t.breachLevel !== undefined,
-    sustained: t.sustainedCloses >= 2, withTerritory: t.side === 'BUYERS', initiatorIntact: t.side === 'BUYERS',
-    areaAnswers: !!entry, answersAligned: t.side === 'BUYERS' && a.dominanceBuyers >= 0.6 && (!input.ctx.sectorSide || input.ctx.sectorSide !== 'SELLERS'),
+    htfOneAbove: TIMEFRAME_MINUTES[htf] > TIMEFRAME_MINUTES[input.ttf], initiatorMarked: t.initiatorIdx !== undefined, levelImportant: t.breachLevel !== undefined,
+    sustained: t.sustainedCloses >= st.sustainCloses, withTerritory: t.side === 'BUYERS', initiatorIntact: t.side === 'BUYERS',
+    areaAnswers: !!entry, answersAligned: t.side === 'BUYERS' && a.dominanceBuyers >= 0.6 && (!st.requireSectorAlignment || input.ctx.sectorSide !== 'SELLERS'),
     oppositeNotReacting: a.lastCandleKind !== 'IMPULSIVE_DOWN', rangeBigEnough: !!rr && rr.rr >= 2, fourTouches: (a.buildUp?.touches ?? 0) >= 4,
     retailIllusion: !!retailIllusion, oppositePresent: !!a.v, notFirstZone: t.breachIdx !== undefined && hc.length - 1 - t.breachIdx >= 2,
     baseCorrective: !!a.buildUp, buildUp: !!a.buildUp, legsMeasured: !!a.momentum, hundredWithLogic: a.momentum?.cls !== 'OVER' || (!!a.v && !!a.buildUp),
     lastAttemptFailed: !!a.v, vFormation: !!a.v, notChop: !(a.volatility.cls === 'VOLATILE' && a.crunch),
-    buildUpBetterPrice: !!a.buildUp && !!t.initiatorLevel && a.buildUp.bottom > t.initiatorLevel, dominance: a.dominanceBuyers >= 0.7,
+    buildUpBetterPrice: !!a.buildUp && !!t.initiatorLevel && a.buildUp.bottom > t.initiatorLevel, dominance: a.dominanceBuyers * 100 >= st.minDominancePct,
     flushOrNA: true, candleContext: true, noUnexplainedExhaustion: rejectionCandle(tc[lastIdx]) !== 'SHOOTING_STAR', probeContext: true,
     pdhPdlConfirmOnly: true, confluence: confluence >= 2, thirdTfOk: true, minTf: TIMEFRAME_MINUTES[input.ttf] >= 5,
     notBreakingCandle: true, rightEndOfRange: true, stopBeyondSpike: !!a.buildUp && stop < a.buildUp.bottom, targetIsLevel: target > 0,
@@ -224,7 +239,9 @@ export function buildSignal(input: SignalInput): AISignal {
       confluence: `${confluence} confirming factors`,
       tightSpread: spreadPct === undefined ? 'No bid/ask in quote' : `Spread ${spreadPct.toFixed(3)}%`,
       niftyRead: input.ctx.indexSide === undefined ? 'Index territory not provided' : `Index ${input.ctx.indexSide}`,
-      sectorGrid: input.ctx.sectorSide === undefined ? 'Sector territory not provided' : `Sector ${input.ctx.sectorSide}`,
+      sectorGrid: !st.requireSectorAlignment ? 'Sector alignment switched off by the owner (Strategy settings)' : input.ctx.sectorSide === undefined ? 'Sector territory not provided' : `Sector ${input.ctx.sectorSide}`,
+      notAgainstSector: !st.requireSectorAlignment ? 'Owner chose not to require sector alignment' : `Sector ${input.ctx.sectorSide ?? 'unknown'}`,
+      dominance: `Buyers ${(a.dominanceBuyers * 100).toFixed(0)}% vs your minimum ${st.minDominancePct}%`,
     },
   };
   const finalCheck = evaluateFinalCheck(facts, input.ctx.manualTicks);

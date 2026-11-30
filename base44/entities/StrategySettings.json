@@ -131,6 +131,19 @@
     },
     "confirmedByOwnerAt": {
       "type": "integer"
+    },
+    "strategy": {
+      "type": "object",
+      "description": "Strategy profile: timeframes, entry/exit mode, trading window, caps, sectors, universe"
+    },
+    "autonomousConsentAt": {
+      "type": "integer"
+    },
+    "phaseWaivers": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
     }
   },
   "required": [

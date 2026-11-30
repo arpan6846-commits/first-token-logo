@@ -28,9 +28,14 @@ export const SEED_INSTRUMENTS: Instrument[] = [
   cx('BTCINR', 0.00001, 6, 1), cx('ETHINR', 0.0001, 5, 1), cx('SOLINR', 0.001, 4, 0.1),
 ];
 
+/** Sector → NSE sectoral index used for sector territory. Index trading symbols per the Kite dump — VERIFY before go-live. */
 export const SECTOR_INDEX: Record<string, string> = {
-  IT: 'NIFTY IT', BANK: 'NIFTY BANK', METAL: 'NIFTY METAL', FMCG: 'NIFTY FMCG', PHARMA: 'NIFTY PHARMA', AUTO: 'NIFTY AUTO', CRYPTO: 'BTCINR',
+  IT: 'NIFTY IT', BANK: 'NIFTY BANK', METAL: 'NIFTY METAL', FMCG: 'NIFTY FMCG', PHARMA: 'NIFTY PHARMA', AUTO: 'NIFTY AUTO',
+  FINSERV: 'NIFTY FIN SERVICE', REALTY: 'NIFTY REALTY', ENERGY: 'NIFTY ENERGY', MEDIA: 'NIFTY MEDIA', PSUBANK: 'NIFTY PSU BANK',
+  PVTBANK: 'NIFTY PVT BANK', CONSUMER_DURABLES: 'NIFTY CONSR DURBL', OIL_GAS: 'NIFTY OIL AND GAS', HEALTHCARE: 'NIFTY HEALTHCARE',
+  CRYPTO: 'BTCINR',
 };
+export const INDEX_SYMBOLS = ['NIFTY 50', ...new Set(Object.values(SECTOR_INDEX).filter((x) => x.startsWith('NIFTY')))];
 
 /** Synthetic starting prices — arbitrary, NOT real market prices. */
 export const SYNTHETIC_UNIVERSE: SyntheticSymbol[] = [

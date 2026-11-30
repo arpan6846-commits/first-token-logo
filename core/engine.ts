@@ -15,8 +15,11 @@ import { dailyRiskBudgetPct, evaluateFinalCheck, FINAL_CHECK, psychologyAlerts }
 import { reconcileVenue } from './reconciliation.ts';
 import type { AuditRecord, Repo, SystemState } from './repo.ts';
 import { sizePosition, type OrderProposal, type RiskContext } from './risk.ts';
-import { applySettingsChange, defaultSettings, type SettingsChangeResult } from './settings.ts';
-import { buildSignal, HTF_OF, type SignalContext } from './signals.ts';
+import { applySettingsChange, AUTONOMY_PHRASE, CHECKIN_ITEMS, defaultSettings, mergeSettings, PHASE_WAIVER_PHRASE, RISK_CONFIRMATION_PHRASE, type SettingsChangeResult } from './settings.ts';
+import { buildSignal, htfFor, type SignalContext } from './signals.ts';
+import { autoLiveTrade, autonomyBlockers, autoPostTrade, autoPreTrade, checkinComplete, costPerUnit, managedStop, skillReview, type AutonomyStatus, type SkillReport } from './autonomy.ts';
+import { isIndexSymbol, selectUniverse } from './universe.ts';
+import { SECTOR_INDEX } from './instruments.ts';
 import { lastAtr, territory } from './priceAction.ts';
 import { roundToTick } from './money.ts';
 import type {
@@ -103,9 +106,9 @@ export class TradingEngine {
       const { [this.env]: _done, ...rest } = sys.pendingSettings ?? {};
       await this.repo.system.update('system', { pendingSettings: rest });
       await this.audit('system', 'PENDING_SETTINGS_APPLIED', { version: pend.settings.version });
-      return pend.settings;
+      return mergeSettings(pend.settings);
     }
-    return s;
+    return mergeSettings(s);
   }
 
   async system(): Promise<SystemState> {
@@ -145,8 +148,156 @@ export class TradingEngine {
       // tightening parts of the same patch still apply immediately? No: keep it simple and explicit — whole patch waits.
     } else {
       await this.repo.settings.update(cur.id, r.next);
+      // a tightening made after a scheduled loosening must survive when the loosening applies tomorrow
+      const sys = await this.system();
+      const pend = sys.pendingSettings?.[this.env];
+      if (pend) await this.repo.system.update('system', { pendingSettings: { ...(sys.pendingSettings ?? {}), [this.env]: { ...pend, settings: { ...pend.settings, ...patch } } } });
     }
     return r;
+  }
+
+  // ---------------- autonomy (owner consent, daily check-in, phase waivers) ----------------
+  async todayCheckIn(): Promise<JournalEntry | undefined> {
+    const today = istDate(this.clock());
+    return (await this.repo.journal.list({ environment: this.env, kind: 'DAILY_CHECKIN' } as Partial<JournalEntry>)).find((j) => j.date === today);
+  }
+
+  /** The owner's 1-minute daily check-in: the four Final Check items only a human can answer. */
+  async dailyCheckIn(actor: Actor, ticks: Record<number, boolean>, notes?: string): Promise<JournalEntry> {
+    if (actor !== 'owner') throw new Error('Only the owner can do the daily check-in');
+    const missing = CHECKIN_ITEMS.filter((id) => ticks[id] !== true);
+    if (missing.length) throw new Error(`Tick every check-in item (${missing.join(', ')} not ticked). If one is not true today, do not trade today.`);
+    const today = istDate(this.clock());
+    const prev = await this.todayCheckIn();
+    const body = { checkinTicks: Object.fromEntries(CHECKIN_ITEMS.map((id) => [id, true])), notes, date: today };
+    const j = prev ? await this.repo.journal.update(prev.id, { ...body, ts: this.clock() })
+      : await this.repo.journal.insert({ id: newId('jrn'), environment: this.env, ts: this.clock(), kind: 'DAILY_CHECKIN', ...body });
+    await this.audit(actor, 'DAILY_CHECKIN', { date: today });
+    return j;
+  }
+
+  async autonomyStatus(): Promise<AutonomyStatus> {
+    const [s, sys, checkin] = await Promise.all([this.settings(), this.system(), this.todayCheckIn()]);
+    const blockers = autonomyBlockers({ env: this.env, settings: s, killSwitch: sys.killSwitch, haltedUntil: sys.haltedUntil?.[this.env], today: istDate(this.clock()), checkin });
+    return { ready: blockers.length === 0, blockers, checkedInToday: checkinComplete(checkin), mode: s.executionMode };
+  }
+
+  /** Written consent (typed phrase) + switch to auto mode. Loosening: auto mode starts the next trading day. */
+  async grantAutonomy(actor: Actor, phrase: string): Promise<SettingsChangeResult> {
+    if (actor !== 'owner') throw new Error('Only the owner can authorise autonomous trading');
+    if (phrase !== AUTONOMY_PHRASE) throw new Error(`Type exactly: ${AUTONOMY_PHRASE}`);
+    const s = await this.settings();
+    await this.repo.settings.update(s.id, { autonomousConsentAt: this.clock() });
+    await this.audit(actor, 'AUTONOMY_GRANTED', { env: this.env });
+    if (s.executionMode === 'auto') return { ok: true, errors: [], riskFieldsChanged: [], loosenedFields: [], effectiveFrom: 'now' };
+    return this.changeSettings({ executionMode: 'auto' }, 'owner', RISK_CONFIRMATION_PHRASE);
+  }
+
+  /** Immediate: back to manual approval, consent withdrawn, also in any scheduled settings. */
+  async revokeAutonomy(actor: Actor, reason: string): Promise<void> {
+    if (actor === 'ai') throw new Error('AI cannot change autonomy');
+    const s = await this.settings();
+    await this.repo.settings.update(s.id, { executionMode: 'manual_approval', autonomousConsentAt: undefined });
+    const sys = await this.system();
+    const pend = sys.pendingSettings?.[this.env];
+    if (pend) await this.repo.system.update('system', { pendingSettings: { ...(sys.pendingSettings ?? {}), [this.env]: { ...pend, settings: { ...pend.settings, executionMode: 'manual_approval', autonomousConsentAt: undefined } } } });
+    for (const sig of await this.repo.signals.list({ environment: this.env, status: 'APPROVED' } as Partial<AISignal>)) {
+      if (sig.autoApprovedAt && !sig.ownerApprovedAt) await this.repo.signals.update(sig.id, { status: 'EXPIRED', expiryReason: 'Autonomy revoked' });
+    }
+    await this.riskEvent('AUTONOMY_REVOKED', 'WARN', `Autonomous trading revoked by ${actor}: ${reason}`);
+    await this.audit(actor, 'AUTONOMY_REVOKED', { reason });
+  }
+
+  /** Owner skips Phase 3 (paper) or 4 (controlled order tests) with a typed risk acceptance. Not recommended. */
+  async waivePhase(actor: Actor, phase: 3 | 4, phrase: string): Promise<void> {
+    if (actor !== 'owner') throw new Error('Only the owner can waive a phase');
+    if (phase !== 3 && phase !== 4) throw new Error('Only Phase 3 or 4 can be waived');
+    if (phrase !== PHASE_WAIVER_PHRASE) throw new Error(`Type exactly: ${PHASE_WAIVER_PHRASE}`);
+    const s = await this.settings();
+    if ((s.phaseWaivers ?? []).some((w) => w.phase === phase)) return;
+    await this.repo.settings.update(s.id, { phaseWaivers: [...(s.phaseWaivers ?? []), { phase, at: this.clock() }] });
+    await this.riskEvent('PHASE_WAIVED', 'WARN', `Owner waived Phase ${phase} with a written risk acceptance`);
+    await this.audit(actor, 'PHASE_WAIVED', { phase });
+  }
+
+  /** Symbols to scan this cycle, per the owner's universe settings. */
+  scanList(s: StrategySettings): { venue: Venue; symbol: string }[] {
+    const now = this.clock();
+    const inst = this.listInstruments();
+    const out: { venue: Venue; symbol: string }[] = [];
+    if (s.strategy.scanStocks) {
+      const eqs = inst.filter((i) => i.assetClass === 'EQUITY' && !isIndexSymbol(i.symbol));
+      const cands = eqs.map((i) => {
+        const daily = this.market.closedCandles(i.venue, i.symbol, '1d', now).slice(-20);
+        return { symbol: i.symbol, ltp: this.market.quote(i.venue, i.symbol)?.ltp, avgDailyVolume: daily.length ? daily.reduce((a, c) => a + c.volume, 0) / daily.length : undefined };
+      });
+      for (const sym of selectUniverse(cands, s).symbols) out.push({ venue: 'KITE', symbol: sym });
+    }
+    if (s.strategy.scanCrypto) for (const i of inst) if (i.assetClass === 'CRYPTO') out.push({ venue: i.venue, symbol: i.symbol });
+    return out;
+  }
+
+  /**
+   * One autonomous cycle: arms the freshest VALIDATED signals (best first) up to the daily trade cap,
+   * writing a machine pre-trade journal for each. Every order still passes the risk engine at trigger time.
+   */
+  async autoCycle(): Promise<{ armed: string[]; skipped: { signalId: string; reason: string }[]; blockers: string[] }> {
+    const now = this.clock();
+    const st = await this.autonomyStatus();
+    if (!st.ready) { await this.log('auto-cycle', `auto:${now}`, 'SKIPPED', st.blockers.join('; '), 'system'); return { armed: [], skipped: [], blockers: st.blockers }; }
+    const s = await this.settings();
+    const today = istDate(now);
+    const orders = await this.orders();
+    const entriesToday = orders.filter((o) => o.side === 'BUY' && istDate(o.createdAt) === today && !['RISK_REJECTED', 'REJECTED'].includes(o.status) && !(o.status === 'CANCELLED' && o.filledQty === 0)).length;
+    const armedNow = await this.repo.signals.list({ environment: this.env, status: 'APPROVED' } as Partial<AISignal>);
+    let room = s.strategy.maxTradesPerDay - entriesToday - armedNow.length;
+    const busy = new Set([...armedNow.map((x) => x.symbol), ...[...(await this.equity()).positions.values()].filter((p) => p.qty > 0).map((p) => p.symbol)]);
+    const fresh = (await this.repo.signals.list({ environment: this.env, status: 'VALIDATED' } as Partial<AISignal>))
+      .filter((x) => now - x.createdAt <= 2 * TIMEFRAME_MINUTES[x.timeframe] * 60_000)
+      .sort((a, b) => b.confidence - a.confidence || b.rrNetOfCosts - a.rrNetOfCosts);
+    const armed: string[] = [], skipped: { signalId: string; reason: string }[] = [];
+    const checkin = await this.todayCheckIn();
+    for (const sig of fresh) {
+      if (room <= 0) { skipped.push({ signalId: sig.id, reason: `Daily trade cap ${s.strategy.maxTradesPerDay} reached` }); continue; }
+      if (busy.has(sig.symbol)) { skipped.push({ signalId: sig.id, reason: 'Already armed or holding this symbol' }); continue; }
+      try {
+        if (!(await this.journalFor(sig.id))) {
+          const inst = this.instrument(sig.venue, sig.symbol);
+          const ctx = inst ? await this.signalContext(inst, sig.timeframe) : undefined;
+          await this.repo.journal.insert({ ...autoPreTrade(sig, { index: ctx?.indexSide, sector: ctx?.sectorSide }), id: newId('jrn'), environment: this.env, ts: now } as JournalEntry);
+        }
+        const r = await this.approveSignal(sig.id, { actor: 'system', manualTicks: checkin?.checkinTicks });
+        armed.push(sig.id); busy.add(sig.symbol); room--;
+        if (r.result?.order.status === 'RISK_REJECTED') skipped.push({ signalId: sig.id, reason: `Risk engine: ${r.result.order.rejectionReason}` });
+      } catch (e) { skipped.push({ signalId: sig.id, reason: (e as Error).message }); }
+    }
+    await this.log('auto-cycle', `auto:${now}`, 'SUCCESS', `${armed.length} armed, ${skipped.length} skipped of ${fresh.length} fresh validated`, 'system');
+    return { armed, skipped, blockers: [] };
+  }
+
+  async skillReport(): Promise<SkillReport> {
+    return skillReview(await this.repo.journal.list({ environment: this.env, kind: 'POST_TRADE' } as Partial<JournalEntry>));
+  }
+
+  /** Writes the automatic live-trade (on fill) and post-trade (on close) journal entries. Idempotent. */
+  async writeTradeJournals(): Promise<number> {
+    const [orders, fills, journals] = await Promise.all([this.orders(), this.fills(), this.repo.journal.list({ environment: this.env } as Partial<JournalEntry>)]);
+    const has = (kind: JournalEntry['kind'], orderId: string) => journals.some((j) => j.kind === kind && j.orderId === orderId);
+    let n = 0;
+    for (const entry of orders.filter((o) => o.side === 'BUY' && o.filledQty > 0)) {
+      const ef = fills.filter((f) => f.orderId === entry.id);
+      if (!has('LIVE_TRADE', entry.id)) { await this.repo.journal.insert({ ...autoLiveTrade(entry, ef), id: newId('jrn'), environment: this.env, ts: this.clock() } as JournalEntry); n++; }
+      const exits = orders.filter((o) => o.parentOrderId === entry.id && o.filledQty > 0);
+      const exited = Math.round(exits.reduce((a, o) => a + o.filledQty, 0) * 1e8) / 1e8;
+      const allDone = orders.filter((o) => o.parentOrderId === entry.id).every((o) => TERMINAL_STATUSES.includes(o.status));
+      if (exited >= entry.filledQty && allDone && !has('POST_TRADE', entry.id)) {
+        const sig = entry.signalId ? await this.repo.signals.get(entry.signalId) : undefined;
+        const candles = this.market.closedCandles(entry.venue, entry.symbol, '5m', this.clock());
+        await this.repo.journal.insert({ ...autoPostTrade({ entry, exits, fills, candles, signal: sig }), id: newId('jrn'), environment: this.env, ts: this.clock() } as JournalEntry);
+        n++;
+      }
+    }
+    return n;
   }
 
   async setKillSwitch(active: boolean, reason: string, actor: Actor, opts: { confirm?: boolean; cancelOpenOrders?: boolean } = {}): Promise<KillSwitchState> {
@@ -258,9 +409,9 @@ export class TradingEngine {
     const todaysBuys = orders.filter((o) => o.side === 'BUY' && istDate(o.createdAt) === today && !['RISK_REJECTED', 'REJECTED'].includes(o.status));
     const entries = orders.filter((o) => o.side === 'BUY' && o.filledQty > 0);
     const s = await this.settings();
-    const htf = HTF_OF[ttf];
+    const htf = htfFor(ttf, s.strategy);
     const idxSym = inst.assetClass === 'CRYPTO' ? 'BTCINR' : 'NIFTY 50';
-    const secSym = inst.assetClass === 'CRYPTO' ? 'BTCINR' : ({ IT: 'NIFTY IT', BANK: 'NIFTY BANK', METAL: 'NIFTY METAL', FMCG: 'NIFTY FMCG', PHARMA: 'NIFTY PHARMA' } as Record<string, string>)[inst.sector ?? ''];
+    const secSym = inst.assetClass === 'CRYPTO' ? 'BTCINR' : SECTOR_INDEX[inst.sector ?? ''];
     const side = (sym?: string) => {
       if (!sym) return undefined;
       const c = this.market.closedCandles(inst.venue, sym, htf, now);
@@ -294,7 +445,7 @@ export class TradingEngine {
     const now = this.clock();
     const s = await this.settings();
     const eq = await this.equity();
-    const list = symbols ?? this.listInstruments().map((i) => ({ venue: i.venue, symbol: i.symbol }));
+    const list = symbols ?? this.scanList(s);
     const out: AISignal[] = [];
     for (const { venue, symbol } of list) {
       const inst = this.instrument(venue, symbol);
@@ -304,7 +455,7 @@ export class TradingEngine {
       const ctx = await this.signalContext(inst, ttf);
       const sig = buildSignal({
         environment: this.env, instrument: inst, ttf, ttfCandles: this.market.closedCandles(venue, symbol, ttf, now),
-        htfCandles: this.market.closedCandles(venue, symbol, HTF_OF[ttf], now), quote: this.market.quote(venue, symbol), now, settings: s,
+        htfCandles: this.market.closedCandles(venue, symbol, htfFor(ttf, s.strategy), now), quote: this.market.quote(venue, symbol), now, settings: s,
         equityPaise: eq.netEquityPaise, dataSource: this.market.quote(venue, symbol)?.source ?? 'ESTIMATE', ctx: { ...ctx, manualTicks },
       });
       await this.repo.signals.insert(sig);
@@ -328,8 +479,10 @@ export class TradingEngine {
     if (opts.actor === 'ai') throw new Error('AI cannot approve signals');
     const s = await this.settings();
     const auto = opts.actor !== 'owner';
-    if (auto && !(s.executionMode === 'auto' && s.phase >= 3)) throw new Error('Automatic approval requires owner-enabled auto mode after Phase 3');
-    if (this.env === 'production' && auto) throw new Error('Production signals need the owner (auto mode places orders only after the owner arms them)');
+    if (auto) {
+      const st = await this.autonomyStatus();
+      if (!st.ready) throw new Error(`Automatic approval blocked: ${st.blockers.join('; ')}`);
+    }
     if (this.env === 'production' && !s.firstLiveOrderConfirmedAt) throw new Error('Confirm the first live order in Settings before arming production signals');
     let fc = sig.finalCheck;
     if (fc) {
@@ -347,9 +500,10 @@ export class TradingEngine {
     const now = this.clock();
     const tfMs = TIMEFRAME_MINUTES[sig.timeframe] * 60_000;
     const armed = await this.repo.signals.update(sig.id, {
-      status: 'APPROVED', finalCheck: fc, ownerApprovedAt: opts.actor === 'owner' ? now : undefined, armedAt: now, triggerExpiresAt: now + 8 * tfMs,
+      status: 'APPROVED', finalCheck: fc, ownerApprovedAt: opts.actor === 'owner' ? now : undefined, autoApprovedAt: auto ? now : undefined,
+      armedAt: now, triggerExpiresAt: now + s.strategy.triggerExpiryBars * tfMs,
     });
-    await this.audit(opts.actor, 'ARM_SIGNAL', { signalId, symbol: sig.symbol, entry: sig.entry, stop: sig.stop, target: sig.target, qty: sig.qty });
+    await this.audit(opts.actor, auto ? 'AUTO_ARM_SIGNAL' : 'ARM_SIGNAL', { signalId, symbol: sig.symbol, entry: sig.entry, stop: sig.stop, target: sig.target, qty: sig.qty });
     const triggered = await this.checkArmedSignals([armed.id]);
     return { signal: (await this.repo.signals.get(sig.id))!, result: triggered[0] };
   }
@@ -359,6 +513,7 @@ export class TradingEngine {
     const now = this.clock();
     const all = (await this.repo.signals.list({ environment: this.env, status: 'APPROVED' } as Partial<AISignal>)).filter((x) => !ids || ids.includes(x.id));
     const out: SubmitResult[] = [];
+    const s = await this.settings();
     for (const sig of all) {
       const inst = this.instrument(sig.venue, sig.symbol);
       const candles = this.market.closedCandles(sig.venue, sig.symbol, sig.timeframe, now);
@@ -367,12 +522,18 @@ export class TradingEngine {
       const expire = async (reason: string) => { await this.repo.signals.update(sig.id, { status: 'EXPIRED', expiryReason: reason }); await this.audit('system', 'SIGNAL_EXPIRED', { signalId: sig.id, reason }); };
       if (!last || !q || !inst) continue;                         // no data → never trade on missing data
       if (last.close < sig.stop) { await expire(`Invalidated: ${sig.timeframe} close ${last.close} below stop ${sig.stop}`); continue; }
-      if (sig.triggerExpiresAt && now > sig.triggerExpiresAt) { await expire('No confirmed break within 8 bars'); continue; }
-      if (last.ts + TIMEFRAME_MINUTES[sig.timeframe] * 60_000 <= (sig.armedAt ?? 0) && last.close < sig.entry) continue; // wait for a new close
-      if (last.close < sig.entry - inst.tickSize) continue;      // break not confirmed yet
+      if (sig.triggerExpiresAt && now > sig.triggerExpiresAt) { await expire(`No ${sig.entryMode === 'pullback_limit' ? 'pullback order placed' : 'confirmed break'} within ${s.strategy.triggerExpiryBars} bars`); continue; }
       const atr = lastAtr(candles);
-      if (q.ltp > sig.entry + 0.5 * atr) { await expire(`Price ${q.ltp} ran > 0.5 ATR above ${sig.entry} — not chasing`); continue; }
-      const limit = roundToTick(Math.min(q.ask ?? q.ltp, sig.entry + 0.25 * atr), inst.tickSize, 'up');
+      const pullback = sig.entryMode === 'pullback_limit';
+      if (pullback) {
+        if (q.ltp <= sig.stop) { await expire(`Price ${q.ltp} at or below stop ${sig.stop} before entry`); continue; }
+      } else {
+        if (last.ts + TIMEFRAME_MINUTES[sig.timeframe] * 60_000 <= (sig.armedAt ?? 0) && last.close < sig.entry) continue; // wait for a new close
+        if (last.close < sig.entry - inst.tickSize) continue;      // break not confirmed yet
+        if (q.ltp > sig.entry + s.strategy.maxChaseAtr * atr) { await expire(`Price ${q.ltp} ran > ${s.strategy.maxChaseAtr} ATR above ${sig.entry} — not chasing`); continue; }
+      }
+      // pullback: resting limit at the planned price inside the build-up; break: never above break + ¼ ATR
+      const limit = pullback ? sig.entry : roundToTick(Math.min(q.ask ?? q.ltp, sig.entry + 0.25 * atr), inst.tickSize, 'up');
       // re-size at the actual limit so planned risk (incl. costs) never exceeds what the owner approved
       const eqNow = (await this.equity()).netEquityPaise;
       const rs = sizePosition({ equityPaise: eqNow, riskPct: (sig.plannedRiskPaise / Math.max(1, eqNow)) * 100, entry: limit, stop: sig.stop, assetClass: sig.assetClass, qtyDecimals: inst.qtyDecimals, lotSize: inst.lotSize, maxNotionalPaise: Math.ceil(sig.qty * limit * 100) });
@@ -385,7 +546,8 @@ export class TradingEngine {
         idempotencyKey: `signal:${sig.id}`, signalId: sig.id,
       };
       const ctx = await this.riskContext({ venue: sig.venue, symbol: sig.symbol, assetClass: sig.assetClass, signal: sig });
-      const res = await this.oms.submit(p, ctx, { actor: sig.ownerApprovedAt ? 'owner' : 'system', ownerPreApprovedAt: sig.ownerApprovedAt });
+      const res = await this.oms.submit(p, ctx, { actor: sig.ownerApprovedAt ? 'owner' : 'system', ownerPreApprovedAt: sig.ownerApprovedAt ?? (sig.autoApprovedAt ? s.autonomousConsentAt : undefined) });
+      if (!res.duplicate && res.order.status !== 'RISK_REJECTED') await this.repo.orders.update(res.order.id, { initialStopPrice: sig.stop });
       if (!res.duplicate) {
         const rejected = res.order.status === 'RISK_REJECTED';
         await this.repo.signals.update(sig.id, { status: rejected ? 'REJECTED' : 'EXECUTED', orderId: res.order.id, rejectionReasons: rejected ? [...sig.rejectionReasons, `RISK: ${res.order.rejectionReason}`] : sig.rejectionReasons });
@@ -420,10 +582,12 @@ export class TradingEngine {
     await this.checkArmedSignals();
     await this.runExitManager();
     await this.checkLossLimits();
+    await this.writeTradeJournals();
   }
 
   /** Watches stop/target of filled entries and sends reduce-only exits. */
   async runExitManager(): Promise<TradeOrder[]> {
+    await this.manageStops();
     const orders = await this.orders();
     const placed: TradeOrder[] = [];
     for (const entry of orders.filter((o) => o.side === 'BUY' && o.filledQty > 0 && (o.stopPrice || o.targetPrice))) {
@@ -446,6 +610,32 @@ export class TradingEngine {
       placed.push(res.order);
     }
     return placed;
+  }
+
+  /** Breakeven / trailing exit modes: raise (never lower) the protective stop of open entries. */
+  async manageStops(): Promise<number> {
+    const s = await this.settings();
+    if (s.strategy.exitMode === 'target') return 0;
+    const orders = await this.orders();
+    const fills = await this.fills();
+    let moved = 0;
+    for (const entry of orders.filter((o) => o.side === 'BUY' && o.filledQty > 0 && o.stopPrice && o.avgFillPrice)) {
+      const exits = orders.filter((o) => o.parentOrderId === entry.id && o.filledQty > 0).reduce((a, o) => a + o.filledQty, 0);
+      if (exits >= entry.filledQty) continue;
+      const inst = this.instrument(entry.venue, entry.symbol);
+      const q = this.market.quote(entry.venue, entry.symbol);
+      if (!inst || !q) continue;
+      const t0 = Math.min(...fills.filter((f) => f.orderId === entry.id).map((f) => f.ts));
+      const highs = this.market.closedCandles(entry.venue, entry.symbol, '5m', this.clock()).filter((c) => c.ts >= t0 - 5 * 60_000).map((c) => c.high);
+      const initialStop = entry.initialStopPrice ?? entry.stopPrice!;
+      const next = managedStop({ mode: s.strategy.exitMode, avgFill: entry.avgFillPrice!, initialStop, currentStop: entry.stopPrice!, highSinceFill: Math.max(q.ltp, ...highs), tick: inst.tickSize, costPerUnit: costPerUnit(entry.assetClass, entry.filledQty, entry.avgFillPrice!) });
+      if (next === undefined) continue;
+      await this.repo.orders.update(entry.id, { stopPrice: next, initialStopPrice: initialStop });
+      await this.repo.journal.insert({ ...autoLiveTrade(entry, fills.filter((f) => f.orderId === entry.id), `Stop raised ${entry.stopPrice} → ${next} (${s.strategy.exitMode}); price high since entry ${Math.max(q.ltp, ...highs)}.`), id: newId('jrn'), environment: this.env, ts: this.clock() } as JournalEntry);
+      await this.audit('system', 'STOP_RAISED', { orderId: entry.id, from: entry.stopPrice, to: next, mode: s.strategy.exitMode });
+      moved++;
+    }
+    return moved;
   }
 
   /** Latches a halt when daily/weekly loss stops are breached (no new entries until next day / week). */
@@ -498,8 +688,26 @@ export class TradingEngine {
       if (!exists) await this.repo.compounding.insert({ ...dec.event, ledgerEntryId: entry?.id });
       await this.repo.system.update('system', { compoundingHighWater: { ...(sys.compoundingHighWater ?? {}), [this.env]: dec.newHighWaterPaise }, lastCompoundingDate: { ...(sys.lastCompoundingDate ?? {}), [this.env]: date } });
       const snap = await this.snapshot(date);
+      await this.dailyReview(date);
       return `Eligible net ₹${eligible.netPaise / 100} (${eligible.excluded.unreconciled} unreconciled, ${eligible.excluded.unsettled} unsettled excluded); ${dec.event.note}; equity ₹${snap.netEquityPaise / 100}`;
     });
+  }
+
+  /** The day's automatic review: what was traded, rule adherence and the running skill statistics. */
+  async dailyReview(date = istDate(this.clock())): Promise<JournalEntry> {
+    const all = await this.repo.journal.list({ environment: this.env } as Partial<JournalEntry>);
+    const existing = all.find((j) => j.kind === 'DAILY_REVIEW' && j.date === date);
+    const day = all.filter((j) => j.kind === 'POST_TRADE' && istDate(j.ts) === date);
+    const rep = skillReview(all.filter((j) => j.kind === 'POST_TRADE'));
+    const dayR = Math.round(day.reduce((a, j) => a + (j.rMultiple ?? 0), 0) * 100) / 100;
+    const broken = day.flatMap((j) => j.rulesBroken ?? []);
+    const body: Omit<JournalEntry, 'id' | 'environment' | 'ts'> = {
+      kind: 'DAILY_REVIEW', auto: true, date,
+      stats: { trades: day.length, wins: day.filter((j) => (j.rMultiple ?? 0) > 0).length, losses: day.filter((j) => (j.rMultiple ?? 0) < 0).length, dayR, rulesBroken: broken.length, lifetimeTrades: rep.n, lifetimeWinRatePct: rep.winRatePct, lifetimeAvgR: rep.avgR },
+      rulesBroken: broken, suggestions: rep.suggestions,
+      whatHappened: day.length ? `${day.length} trade(s) closed, ${dayR}R in total. ${broken.length ? `${broken.length} rule issue(s): ${broken.join('; ')}` : 'All rules followed.'}` : 'No trades closed today.',
+    };
+    return existing ? this.repo.journal.update(existing.id, { ...body, ts: this.clock() }) : this.repo.journal.insert({ ...body, id: newId('jrn'), environment: this.env, ts: this.clock() } as JournalEntry);
   }
 
   async snapshot(date = istDate(this.clock())): Promise<DailySnapshot> {

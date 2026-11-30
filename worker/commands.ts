@@ -62,10 +62,15 @@ export async function executeCommand(c: Command, engines: Partial<Record<Environ
     }
     case 'JOURNAL': {
       const j = p.entry as JournalEntry;
-      if (!['PRE_TRADE', 'POST_TRADE', 'PROFILE', 'PSYCHOLOGY'].includes(j.kind)) throw new Error('bad journal kind');
+      if (!['PRE_TRADE', 'LIVE_TRADE', 'POST_TRADE', 'PROFILE', 'PSYCHOLOGY'].includes(j.kind)) throw new Error('bad journal kind');
       const doc = await e.repo.journal.insert({ ...j, id: newId('jrn'), environment: c.environment, ts: now });
       return { id: doc.id };
     }
+    case 'DAILY_CHECKIN': { const j = await e.dailyCheckIn('owner', p.ticks as Record<number, boolean>, p.notes as string | undefined); return { id: j.id, date: j.date }; }
+    case 'GRANT_AUTONOMY': { const r = await e.grantAutonomy('owner', String(p.phrase)); return { ok: r.ok, errors: r.errors, effectiveFrom: r.effectiveFrom }; }
+    case 'REVOKE_AUTONOMY': { await e.revokeAutonomy('owner', String(p.reason)); return { ok: true }; }
+    case 'WAIVE_PHASE': { await e.waivePhase('owner', p.phase as 3 | 4, String(p.phrase)); return { ok: true }; }
+    case 'AUTO_CYCLE': { const r = await e.autoCycle(); return { armed: r.armed.length, skipped: r.skipped, blockers: r.blockers }; }
     case 'APPLY_AI_REVIEW': {
       const s = await e.repo.signals.get(String(p.signalId));
       if (!s) throw new Error('signal not found');

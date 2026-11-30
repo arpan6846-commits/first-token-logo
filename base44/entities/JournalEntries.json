@@ -2,7 +2,7 @@
   "name": "JournalEntries",
   "type": "object",
   "title": "JournalEntries",
-  "description": "Prop-desk written pre-trade/post-trade analysis, stock profile and psychology notes. Indexes (enforced by the engine/worker as single writer): environment+signalId; environment+orderId.",
+  "description": "Prop-desk journal: pre-trade, live-trade and post-trade analysis (owner or automatic), daily check-in and daily review, stock profile and psychology notes. Indexes (enforced by the engine/worker as single writer): environment+signalId; environment+orderId.",
   "properties": {
     "uid": {
       "type": "string",
@@ -22,9 +22,12 @@
       "type": "string",
       "enum": [
         "PRE_TRADE",
+        "LIVE_TRADE",
         "POST_TRADE",
         "PROFILE",
-        "PSYCHOLOGY"
+        "PSYCHOLOGY",
+        "DAILY_CHECKIN",
+        "DAILY_REVIEW"
       ]
     },
     "ts": {
@@ -85,6 +88,50 @@
         "LOSS",
         "SCRATCH"
       ]
+    },
+    "auto": {
+      "type": "boolean"
+    },
+    "date": {
+      "type": "string",
+      "format": "date"
+    },
+    "rMultiple": {
+      "type": "number"
+    },
+    "maeR": {
+      "type": "number"
+    },
+    "mfeR": {
+      "type": "number"
+    },
+    "slippagePaise": {
+      "type": "integer",
+      "description": "Integer paise (1 INR = 100 paise)"
+    },
+    "setup": {
+      "type": "string"
+    },
+    "timeframe": {
+      "type": "string"
+    },
+    "sector": {
+      "type": "string"
+    },
+    "exitReason": {
+      "type": "string"
+    },
+    "checkinTicks": {
+      "type": "object"
+    },
+    "stats": {
+      "type": "object"
+    },
+    "suggestions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
     }
   },
   "required": [

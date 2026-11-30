@@ -12,7 +12,7 @@ import { resample } from '../core/priceAction.ts';
 import type { Candle, Timeframe, Venue } from '../core/types.ts';
 import { TIMEFRAME_MINUTES } from '../core/types.ts';
 
-const TFS: Timeframe[] = ['15m', '1h', '4h', '1d'];
+const TFS: Timeframe[] = ['10m', '15m', '30m', '1h', '4h', '1d'];
 
 /** Maintains 5m base candles from ticks and derives higher timeframes. */
 export class CandleStore {

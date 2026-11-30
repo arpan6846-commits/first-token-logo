@@ -12,14 +12,14 @@ export type Venue = 'KITE' | 'COINDCX' | 'PAPER';
 export type AssetClass = 'EQUITY' | 'CRYPTO';
 export type Side = 'BUY' | 'SELL';
 export type OrderType = 'LIMIT' | 'MARKET' | 'SL' | 'SL-M';
-export type Timeframe = '5m' | '15m' | '1h' | '4h' | '1d' | '1w' | '1M';
+export type Timeframe = '5m' | '10m' | '15m' | '30m' | '1h' | '4h' | '1d' | '1w' | '1M';
 export type Actor = 'owner' | 'system' | 'ai' | 'worker' | 'broker';
 
 /** Where a number came from. The UI labels every value with its provenance. */
 export type DataSource = 'LIVE' | 'BROKER' | 'PAPER_FEED' | 'SIMULATED' | 'HISTORICAL' | 'ESTIMATE' | 'MANUAL';
 
 export const TIMEFRAME_MINUTES: Record<Timeframe, number> = {
-  '5m': 5, '15m': 15, '1h': 60, '4h': 240, '1d': 1440, '1w': 10080, '1M': 43200,
+  '5m': 5, '10m': 10, '15m': 15, '30m': 30, '1h': 60, '4h': 240, '1d': 1440, '1w': 10080, '1M': 43200,
 };
 
 export interface Instrument {
@@ -109,6 +109,8 @@ export interface TradeOrder {
   parentOrderId?: string;      // for exits: the entry order being closed
   exitReason?: 'STOP' | 'TARGET' | 'INVALIDATION' | 'MANUAL' | 'KILL_SWITCH';
   timeframe?: Timeframe;
+  /** The stop at entry; `stopPrice` may later be raised by the breakeven / trailing exit mode, never lowered. */
+  initialStopPrice?: number;
 }
 
 export interface TradeFill {
@@ -200,6 +202,9 @@ export interface AISignal {
   createdAt: number;
   sector?: string;
   isRangeTrade?: boolean;
+  entryMode?: 'break_confirm' | 'pullback_limit';
+  /** Set when autonomous mode (not the owner) armed the signal under the owner's written consent. */
+  autoApprovedAt?: number;
   ownerApprovedAt?: number;    // owner approved the plan (entry/stop/target/qty); arms the trigger
   armedAt?: number;
   triggerExpiresAt?: number;
@@ -306,7 +311,7 @@ export interface APIConnection {
 export interface JournalEntry {
   id: string;
   environment: Environment;
-  kind: 'PRE_TRADE' | 'POST_TRADE' | 'PROFILE' | 'PSYCHOLOGY';
+  kind: 'PRE_TRADE' | 'LIVE_TRADE' | 'POST_TRADE' | 'PROFILE' | 'PSYCHOLOGY' | 'DAILY_CHECKIN' | 'DAILY_REVIEW';
   ts: number;
   symbol?: string;
   signalId?: string;
@@ -321,6 +326,25 @@ export interface JournalEntry {
   profileScenario?: { nifty: Trend3; sector: Trend3; stock: Trend3 };
   notes?: string;
   outcome?: 'WIN' | 'LOSS' | 'SCRATCH';
+  /** true when the engine wrote this record itself (autonomous mode); owner entries leave it unset. */
+  auto?: boolean;
+  /** IST date (daily check-in / daily review). */
+  date?: string;
+  /** Net P&L after costs divided by planned risk. */
+  rMultiple?: number;
+  /** Worst / best excursion while the trade was open, in R. */
+  maeR?: number;
+  mfeR?: number;
+  slippagePaise?: number;
+  setup?: string;
+  timeframe?: Timeframe;
+  sector?: string;
+  exitReason?: string;
+  /** Daily check-in: the owner's ticks of the manual Final Check items. */
+  checkinTicks?: Record<number, boolean>;
+  /** Daily review: numbers and improvement suggestions (suggestions are never applied automatically). */
+  stats?: Record<string, number | string>;
+  suggestions?: string[];
 }
 
 export type Trend3 = 'UP' | 'DOWN' | 'CONSOLIDATION';
@@ -336,6 +360,29 @@ export interface Allocation {
   stocksPaise: Paise;
   cryptoPaise: Paise;
   reservePaise: Paise;
+}
+
+/** How the engine trades. Owner-editable; loosening changes wait for the next trading day. */
+export interface StrategyProfile {
+  /** Higher timeframe for territory; undefined = the rulebook's one-above default. */
+  htfOverride?: Timeframe;
+  /** break_confirm: buy only after a closed candle above the build-up; pullback_limit: resting limit inside the build-up. */
+  entryMode: 'break_confirm' | 'pullback_limit';
+  stopBufferAtr: number;           // stop distance beyond the build-up low, in ATR
+  maxChaseAtr: number;             // never buy more than this far above the break
+  triggerExpiryBars: number;       // an armed signal expires after N bars without a confirmed break
+  minBuildUpTouches: number;       // rulebook: ≥ 4
+  sustainCloses: number;           // HTF closes beyond the breach needed for territory (1–3)
+  minDominancePct: number;         // buyers' dominance needed (rulebook ~70)
+  requireSectorAlignment: boolean; // stock must not be against its sector index
+  exitMode: 'target' | 'breakeven_after_1r' | 'trail_1r';
+  tradingWindow: { start: string; end: string }; // IST HH:MM, new stock entries only inside it
+  maxTradesPerDay: number;
+  maxOpenPositions: number;
+  allowedSectors: string[];        // empty = all sectors
+  universe: { mode: 'watchlist' | 'all_nse_in_band'; symbols: string[]; maxSymbols: number; minAvgDailyVolume: number };
+  scanStocks: boolean;
+  scanCrypto: boolean;
 }
 
 export interface StrategySettings {
@@ -372,4 +419,9 @@ export interface StrategySettings {
   updatedAt: number;
   updatedBy: Actor;
   confirmedByOwnerAt?: number;
+  strategy: StrategyProfile;
+  /** Owner's written consent to autonomous trading (typed phrase). Revoking clears it. */
+  autonomousConsentAt?: number;
+  /** Phases 3/4 the owner chose to skip, with a typed risk acceptance. */
+  phaseWaivers?: { phase: 3 | 4; at: number }[];
 }

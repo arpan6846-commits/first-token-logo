@@ -217,6 +217,23 @@ export function evaluateOrder(p: OrderProposal, ctx: RiskContext): RiskDecision 
     const revenge = ctx.stopOutsToday.find((x) => x.symbol === p.symbol);
     add('NO_REVENGE_TRADE', !revenge, revenge ? `Stopped out of ${p.symbol} today — re-entry blocked until territory is re-analysed tomorrow` : 'No stop-out in this symbol today');
     add('LOSS_STREAK_COOLDOWN', ctx.consecutiveLossesToday < s.consecutiveLossCooldown, `${ctx.consecutiveLossesToday} consecutive losses today (cooldown at ${s.consecutiveLossCooldown})`);
+    const st = s.strategy;
+    if (st) {
+      if (p.assetClass === 'EQUITY') {
+        const d = new Date(ctx.now + 330 * 60_000);
+        const m = d.getUTCHours() * 60 + d.getUTCMinutes();
+        const [ws, we] = [st.tradingWindow.start, st.tradingWindow.end].map((x) => Number(x.slice(0, 2)) * 60 + Number(x.slice(3, 5)));
+        add('TRADING_WINDOW', m >= ws && m < we, `IST ${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')} vs your entry window ${st.tradingWindow.start}–${st.tradingWindow.end}`);
+      }
+      const others = ctx.orders.filter((o) => o.idempotencyKey !== p.idempotencyKey);
+      const entriesToday = others.filter((o) => o.side === 'BUY' && istDateOf(o.createdAt) === today && !['RISK_REJECTED', 'REJECTED'].includes(o.status) && !(o.status === 'CANCELLED' && o.filledQty === 0)).length;
+      add('MAX_TRADES_PER_DAY', entriesToday < st.maxTradesPerDay, `${entriesToday} entries today (your maximum ${st.maxTradesPerDay})`);
+      const held = new Set([...ctx.positions.entries()].filter(([, x]) => x.qty > 0).map(([k]) => k));
+      for (const o of others) if (o.side === 'BUY' && !TERMINAL_STATUSES.includes(o.status) && o.status !== 'PROPOSED') held.add(posKey(o.venue, o.symbol));
+      const adding = held.has(posKey(p.venue, p.symbol));
+      add('MAX_OPEN_POSITIONS', adding || held.size < st.maxOpenPositions, `${held.size} open positions (your maximum ${st.maxOpenPositions})`);
+      if (p.assetClass === 'EQUITY' && st.allowedSectors.length > 0) add('ALLOWED_SECTOR', st.allowedSectors.includes(p.sector ?? ''), `Sector ${p.sector ?? 'unknown'} vs your allowed sectors ${st.allowedSectors.join(', ')}`);
+    }
     if (ctx.requireFinalCheck) {
       const fc = ctx.finalCheck;
       add('FINAL_CHECK', !!fc && fc.passed, fc ? (fc.passed ? 'Prop-desk Final Check passed' : `Final Check failed: ${[...fc.failed, ...fc.pendingManual].slice(0, 8).join(', ')}`) : 'Final Check missing');

@@ -3,7 +3,7 @@
 // and applies an emergency kill switch to SystemState immediately.
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.62';
 import { newId } from '../../shared/core/hash.ts';
-import { RISK_CONFIRMATION_PHRASE } from '../../shared/core/settings.ts';
+import { AUTONOMY_PHRASE, PHASE_WAIVER_PHRASE, RISK_CONFIRMATION_PHRASE } from '../../shared/core/settings.ts';
 import { COMMAND_TYPES, errorResponse, HttpError, json, requireOwner, signCommand, type CommandType } from '../../shared/security.ts';
 
 const ENVS = ['simulation', 'paper', 'production'];
@@ -20,6 +20,10 @@ function validate(type: CommandType, env: string, p: Record<string, unknown>) {
     case 'RECONCILE': need('venue', 'string'); break;
     case 'JOURNAL': need('entry', 'object'); break;
     case 'SET_COMPLIANCE': need('ticks', 'object'); break;
+    case 'DAILY_CHECKIN': need('ticks', 'object'); break;
+    case 'GRANT_AUTONOMY': if (p.phrase !== AUTONOMY_PHRASE) throw new HttpError(400, `Type exactly: ${AUTONOMY_PHRASE}`); break;
+    case 'REVOKE_AUTONOMY': need('reason', 'string'); break;
+    case 'WAIVE_PHASE': if (p.phase !== 3 && p.phase !== 4) throw new HttpError(400, 'phase must be 3 or 4'); if (p.phrase !== PHASE_WAIVER_PHRASE) throw new HttpError(400, `Type exactly: ${PHASE_WAIVER_PHRASE}`); break;
   }
   if (env === 'production' && type === 'SUBMIT_ORDER' && p.ownerConfirmed !== true) throw new HttpError(400, 'Production manual orders require ownerConfirmed: true');
   if ('actor' in p) throw new HttpError(400, 'Commands always run as the owner; actor cannot be set');

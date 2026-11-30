@@ -168,6 +168,9 @@
     },
     "timeframe": {
       "type": "string"
+    },
+    "initialStopPrice": {
+      "type": "number"
     }
   },
   "required": [

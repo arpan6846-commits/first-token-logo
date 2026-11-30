@@ -17,7 +17,7 @@ export const COMPLIANCE_CHECKLIST = [
   { id: 'loss-acceptance', text: 'I accept that I can lose money; the 10% daily figure is aspirational, not expected' },
 ] as const;
 
-export interface PhaseStatus { phase: number; title: string; criteria: { text: string; ok: boolean; detail: string }[]; unlocked: boolean }
+export interface PhaseStatus { phase: number; title: string; criteria: { text: string; ok: boolean; detail: string }[]; unlocked: boolean; waived?: { at: number } }
 
 export function phaseStatus(x: {
   settings: StrategySettings; connections: APIConnection[]; paperFills: TradeFill[]; paperOrders: TradeOrder[]; backtestTrades: number;
@@ -51,6 +51,8 @@ export function phaseStatus(x: {
       { text: 'Owner enabled live trading', ok: x.settings.liveTradingEnabled, detail: x.settings.liveTradingEnabled ? 'enabled' : 'disabled' },
     ] },
   ];
-  for (let i = 1; i < phases.length; i++) phases[i].unlocked = phases[i - 1].unlocked && phases[i].criteria.every((c) => c.ok);
+  // An owner waiver (typed risk acceptance) unlocks Phase 3 or 4 without its criteria; the criteria stay visible, unmet.
+  for (const w of x.settings.phaseWaivers ?? []) { const ph = phases.find((p) => p.phase === w.phase); if (ph) ph.waived = { at: w.at }; }
+  for (let i = 1; i < phases.length; i++) phases[i].unlocked = phases[i - 1].unlocked && (!!phases[i].waived || phases[i].criteria.every((c) => c.ok));
   return phases;
 }

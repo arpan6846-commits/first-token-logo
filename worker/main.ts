@@ -7,11 +7,13 @@ import { CoinDCXAdapter } from '../core/adapters/coindcx.ts';
 import { KiteAdapter } from '../core/adapters/kite.ts';
 import { PaperAdapter } from '../core/adapters/paper.ts';
 import { TradingEngine } from '../core/engine.ts';
-import { SEED_INSTRUMENTS } from '../core/instruments.ts';
+import { INDEX_SYMBOLS, SEED_INSTRUMENTS } from '../core/instruments.ts';
+import { selectUniverse } from '../core/universe.ts';
 import { isNseOpen, istDate, istParts } from '../core/marketHours.ts';
 import { MarketDataCache } from '../core/marketData.ts';
 import { toPaise } from '../core/money.ts';
 import type { Environment, Instrument, Venue } from '../core/types.ts';
+import { TIMEFRAME_MINUTES } from '../core/types.ts';
 import { executeCommand, verifyCommand, type Command } from './commands.ts';
 import { CandleStore, startCoindcxPolling, startKiteTicker } from './feeds.ts';
 import { Gateway, createGatewayRepo } from './gatewayRepo.ts';
@@ -26,9 +28,14 @@ if (!ENVS.length) ENVS.push('paper');
 if (ENVS.includes('simulation')) throw new Error('Simulation runs in the browser; the worker serves paper/production only');
 
 // Watchlist: "INFY,HCLTECH,TATASTEEL" + "BTCINR,ETHINR"
-const STOCKS = env('WATCHLIST_STOCKS', false).split(',').map((s) => s.trim()).filter(Boolean);
+const ENV_STOCKS = env('WATCHLIST_STOCKS', false).split(',').map((s) => s.trim()).filter(Boolean);
+let STOCKS = [...ENV_STOCKS]; // replaced by the owner's Strategy universe once a Kite session exists
 const CRYPTO = env('WATCHLIST_CRYPTO', false).split(',').map((s) => s.trim()).filter(Boolean);
-const INDEX_SYMBOLS = ['NIFTY 50', 'NIFTY IT', 'NIFTY BANK', 'NIFTY METAL', 'NIFTY FMCG', 'NIFTY PHARMA'];
+// Optional sector map for stocks outside the seed list: a CSV file "SYMBOL,SECTOR" (sector keys as in SECTOR_INDEX).
+const SECTOR_MAP = new Map<string, string>();
+const sectorFile = env('SECTOR_MAP_FILE', false);
+if (sectorFile) for (const line of (await Deno.readTextFile(sectorFile)).split('\n')) { const [sym, sec] = line.split(',').map((x) => x.trim()); if (sym && sec) SECTOR_MAP.set(sym, sec); }
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const market = new MarketDataCache();
 const repo = createGatewayRepo(gateway);
@@ -54,10 +61,62 @@ async function refreshKite(): Promise<void> {
   if (r.encryptedSession === kiteTokenBlob) return;
   kiteTokenBlob = r.encryptedSession;
   kite = new KiteAdapter({ apiKey: env('KITE_API_KEY'), accessToken: await decrypt(r.encryptedSession, 'KITE:production') });
-  const meta = await kite.loadInstruments([...STOCKS, ...INDEX_SYMBOLS]).catch((e) => { log(`instrument load failed: ${e.message}`); return []; });
-  instruments = instruments.map((i) => { const m = meta.find((x) => x.symbol === i.symbol && i.venue === 'KITE'); return m ? { ...i, tickSize: m.tickSize, lotSize: m.lotSize, instrumentToken: m.token } : i; });
-  for (const e of Object.values(engines)) e?.setInstruments(instruments);
   log('kite session loaded (token decrypted in memory only)');
+  universeDate = ''; // reselect the universe with the new session
+}
+
+// ---- stock universe (owner's Strategy settings): watchlist, or every NSE equity in the price band ----
+let universeDate = '';
+let universeBusy = false;
+async function refreshUniverse(): Promise<void> {
+  const today = istDate(Date.now());
+  if (!kite || universeBusy || universeDate === today) return;
+  universeBusy = true;
+  try {
+    const ref = engines.production ?? engines.paper;
+    if (!ref) return;
+    const s = await ref.settings();
+    const u = s.strategy.universe;
+    const now = Date.now();
+    let meta: { symbol: string; token: number; tickSize: number; lotSize: number }[];
+    let picked: string[];
+    if (u.mode === 'watchlist') {
+      picked = u.symbols.length ? u.symbols : ENV_STOCKS;
+      meta = await kite.loadInstruments([...picked, ...INDEX_SYMBOLS]);
+    } else {
+      const all = await kite.loadAllEquities();
+      meta = [...all, ...(await kite.loadInstruments(INDEX_SYMBOLS))];
+      const quotes = await kite.getQuotesBatched(all.map((a) => a.symbol));
+      const inBand = quotes.filter((q) => q.ltp >= s.equityPriceMin && q.ltp <= s.equityPriceMax);
+      log(`universe: ${all.length} NSE equities, ${inBand.length} inside ₹${s.equityPriceMin}–₹${s.equityPriceMax}; reading 20-day volumes (≈${Math.ceil(inBand.length * 0.35 / 60)} min)`);
+      const cands: { symbol: string; ltp: number; avgDailyVolume?: number }[] = [];
+      for (const q of inBand) {
+        try { const d = (await kite.getCandles(q.symbol, '1d', now - 35 * 86_400_000, now)).slice(-20); cands.push({ symbol: q.symbol, ltp: q.ltp, avgDailyVolume: d.length ? d.reduce((a, c) => a + c.volume, 0) / d.length : 0 }); }
+        catch (e) { log(`volume ${q.symbol}: ${(e as Error).message}`); }
+        await sleep(350); // Kite historical API: stay under 3 requests/second
+      }
+      picked = selectUniverse(cands, s).symbols;
+    }
+    const added = picked.filter((x) => !STOCKS.includes(x));
+    STOCKS = picked;
+    const seed = new Map(SEED_INSTRUMENTS.map((i) => [`${i.venue}:${i.symbol}`, i]));
+    const eqs = picked.map((sym): Instrument => {
+      const m = meta.find((x) => x.symbol === sym);
+      const base = seed.get(`KITE:${sym}`) ?? { symbol: sym, venue: 'KITE', assetClass: 'EQUITY', exchange: 'NSE', tickSize: 0.05, lotSize: 1, minQty: 1, qtyDecimals: 0, minNotionalPaise: 0, fnoEligible: false, sector: SECTOR_MAP.get(sym) } as Instrument;
+      return m ? { ...base, tickSize: m.tickSize, lotSize: m.lotSize, instrumentToken: m.token } : base;
+    });
+    instruments = [...instruments.filter((i) => i.venue !== 'KITE'), ...eqs];
+    for (const e of Object.values(engines)) e?.setInstruments(instruments);
+    log(`universe (${u.mode}): ${picked.length} stocks, ${added.length} new — loading their 5m history`);
+    for (const sym of [...added, ...INDEX_SYMBOLS.filter((x) => !market.closedCandles('KITE', x, '5m', now).length)]) {
+      try { candles.seed('KITE', sym, await kite.getCandles(sym, '5m', now - 30 * 86_400_000, now)); } catch (e) { log(`stock history ${sym}: ${(e as Error).message}`); }
+      await sleep(350);
+    }
+    if (stopKite) { stopKite(); stopKite = undefined; } // resubscribe with the new list
+    await ensureKiteFeed();
+    universeDate = today;
+  } catch (e) { log(`universe refresh failed: ${(e as Error).message}`); }
+  finally { universeBusy = false; }
 }
 
 let instruments: Instrument[] = [
@@ -78,9 +137,10 @@ for (const e of ENVS) {
 }
 
 async function syncProductionAdapters() {
+  // the owner's Kite session supplies market data for paper too; orders go to Kite only from production
+  await refreshKite().catch((e) => log(`kite refresh failed: ${e.message}`));
   const p = engines.production;
   if (!p) return;
-  await refreshKite().catch((e) => log(`kite refresh failed: ${e.message}`));
   p.setAdapter('KITE', kite);
   p.setAdapter('COINDCX', cdx);
   for (const v of ['KITE', 'COINDCX'] as Venue[]) {
@@ -100,9 +160,9 @@ async function ensureKiteFeed() {
 async function bootstrapCandles() {
   const now = Date.now();
   for (const s of CRYPTO) if (cdx) { try { await cdx.loadMarkets(); candles.seed('COINDCX', s, await cdx.getCandles(s, '5m', now - 20 * 86_400_000, now)); } catch (e) { log(`crypto history ${s}: ${(e as Error).message}`); } }
-  for (const s of [...STOCKS, ...INDEX_SYMBOLS]) if (kite) { try { candles.seed('KITE', s, await kite.getCandles(s, '5m', now - 30 * 86_400_000, now)); } catch (e) { log(`stock history ${s}: ${(e as Error).message}`); } }
 }
 await bootstrapCandles();
+refreshUniverse(); // loads stock instruments + history in the background (Kite rate limits)
 
 // ---- loops ----
 let busy = false;
@@ -137,11 +197,23 @@ async function scheduled() {
   for (const e of Object.values(engines)) {
     const s = await e!.settings();
     const nse = isNseOpen(now);
-    // signal generation on closed bars (market-hours aware for stocks; crypto only when feed healthy)
-    const stockBar = Math.floor(now / (15 * 60_000));
-    if (nse) await e!.runJob('signals-stocks', `sig:${e!.env}:15m:${stockBar}`, async () => `${(await e!.generateSignals(STOCKS.map((symbol) => ({ venue: 'KITE' as Venue, symbol })))).length} stock signals`);
-    const cryptoBar = Math.floor(now / (60 * 60_000));
-    if (CRYPTO.length && market.feedHealth('COINDCX', now, s.maxQuoteAgeMs * 4).healthy) await e!.runJob('signals-crypto', `sig:${e!.env}:1h:${cryptoBar}`, async () => `${(await e!.generateSignals(CRYPTO.map((symbol) => ({ venue: 'COINDCX' as Venue, symbol })))).length} crypto signals`);
+    const scan = e!.scanList(s);
+    // signal generation once per closed bar of the owner's timeframes (stocks only while NSE is open;
+    // crypto only while the feed is healthy), then one autonomous cycle (a no-op unless autonomy is ready)
+    const stockTf = TIMEFRAME_MINUTES[s.stockTimeframe] * 60_000, cryptoTf = TIMEFRAME_MINUTES[s.cryptoTimeframe] * 60_000;
+    const stocks = scan.filter((x) => x.venue === 'KITE' && STOCKS.includes(x.symbol));
+    if (nse && stocks.length) await e!.runJob('signals-stocks', `sig:${e!.env}:${s.stockTimeframe}:${Math.floor(now / stockTf)}`, async () => {
+      const n = (await e!.generateSignals(stocks)).length;
+      const a = await e!.autoCycle();
+      return `${n} stock signals; auto: ${a.blockers.length ? `off (${a.blockers[0]})` : `${a.armed.length} armed`}`;
+    });
+    const crypto = scan.filter((x) => x.venue === 'COINDCX' && CRYPTO.includes(x.symbol));
+    if (crypto.length && market.feedHealth('COINDCX', now, s.maxQuoteAgeMs * 4).healthy) await e!.runJob('signals-crypto', `sig:${e!.env}:${s.cryptoTimeframe}:${Math.floor(now / cryptoTf)}`, async () => {
+      const n = (await e!.generateSignals(crypto)).length;
+      const a = await e!.autoCycle();
+      return `${n} crypto signals; auto: ${a.blockers.length ? `off (${a.blockers[0]})` : `${a.armed.length} armed`}`;
+    });
+    refreshUniverse();
     // reconciliation every 30 min (production needs it fresh to trade)
     for (const v of ['KITE', 'COINDCX'] as Venue[]) {
       if (e!.env === 'production' && !e!.hasAdapter(v)) continue;

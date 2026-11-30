@@ -36,7 +36,7 @@ export async function kiteCreateSession(fetchFn: FetchLike, apiKey: string, requ
   return { accessToken: r.data.access_token, userId: r.data.user_id };
 }
 
-const TF: Partial<Record<Timeframe, string>> = { '5m': '5minute', '15m': '15minute', '1h': '60minute', '1d': 'day' };
+const TF: Partial<Record<Timeframe, string>> = { '5m': '5minute', '10m': '10minute', '15m': '15minute', '30m': '30minute', '1h': '60minute', '1d': 'day' };
 
 interface KiteOrder { order_id: string; status: string; tag: string | null; quantity: number; filled_quantity: number; average_price: number; status_message: string | null; order_timestamp: string; exchange_update_timestamp?: string | null; tradingsymbol: string; transaction_type: 'BUY' | 'SELL' }
 interface KiteTrade { trade_id: string; order_id: string; tradingsymbol: string; transaction_type: 'BUY' | 'SELL'; average_price: number; quantity?: number; filled?: number; fill_timestamp: string }
@@ -189,10 +189,40 @@ export class KiteAdapter implements VenueAdapter {
     for (const r of rows) {
       const c = r.split(',');
       const sym = c[ix('tradingsymbol')];
-      if (!want.has(sym) || c[ix('segment')] !== this.ex || c[ix('instrument_type')] !== 'EQ') continue;
+      // indices are listed with segment INDICES (needed for territory reads, never traded) — VERIFY against the current dump
+      if (!want.has(sym) || ![this.ex, 'INDICES'].includes(c[ix('segment')]) || c[ix('instrument_type')] !== 'EQ') continue;
       const token = Number(c[ix('instrument_token')]);
       this.tokens.set(sym, token);
       out.push({ symbol: sym, token, tickSize: Number(c[ix('tick_size')]), lotSize: Number(c[ix('lot_size')]) || 1 });
+    }
+    return out;
+  }
+  /** Every NSE cash-equity instrument in the dump (instrument_type EQ), with its token, tick and lot size. */
+  async loadAllEquities(): Promise<{ symbol: string; token: number; tickSize: number; lotSize: number; name: string }[]> {
+    const res = await this.f(`${KITE_API}/instruments/${this.ex}`, { headers: this.headers });
+    if (!res.ok) throw new AdapterError(res.status === 403 ? 'AUTH' : 'UNAVAILABLE', `instruments dump HTTP ${res.status}`);
+    const [head, ...rows] = (await res.text()).trim().split('\n');
+    const cols = head.split(',');
+    const ix = (n: string) => cols.indexOf(n);
+    const out: { symbol: string; token: number; tickSize: number; lotSize: number; name: string }[] = [];
+    for (const r of rows) {
+      const c = r.split(',');
+      if (c[ix('segment')] !== this.ex || c[ix('instrument_type')] !== 'EQ') continue;
+      const sym = c[ix('tradingsymbol')];
+      if (!/^[A-Z0-9&_.-]+$/.test(sym)) continue;
+      const token = Number(c[ix('instrument_token')]);
+      this.tokens.set(sym, token);
+      out.push({ symbol: sym, token, tickSize: Number(c[ix('tick_size')]), lotSize: Number(c[ix('lot_size')]) || 1, name: (c[ix('name')] ?? '').replace(/"/g, '') });
+    }
+    return out;
+  }
+
+  /** Last prices for many symbols, 500 per request (Kite's /quote limit), paced to respect the rate limit. */
+  async getQuotesBatched(symbols: string[], pauseMs = 400): Promise<Quote[]> {
+    const out: Quote[] = [];
+    for (let i = 0; i < symbols.length; i += 500) {
+      out.push(...(await this.getQuotes(symbols.slice(i, i + 500))));
+      if (i + 500 < symbols.length) await new Promise((r) => setTimeout(r, pauseMs));
     }
     return out;
   }
