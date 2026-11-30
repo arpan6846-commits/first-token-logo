@@ -128,7 +128,7 @@ export function buildSignal(input: SignalInput): AISignal {
   if (a.territory.side !== 'BUYERS') reasons.push(`TERRITORY: HTF ${htf} is ${a.territory.side === 'SELLERS' ? "sellers' territory" : 'undecided'} — long-only account stands aside (rulebook: trade only in territory direction)`);
   if (st.requireSectorAlignment && input.ctx.sectorSide === 'SELLERS') reasons.push(`SECTOR: sector in sellers' territory — stock would be against sector`);
   if (inst.assetClass === 'EQUITY' && st.allowedSectors.length > 0 && !st.allowedSectors.includes(inst.sector ?? '')) reasons.push(`SECTOR_FILTER: ${inst.sector ?? 'unknown sector'} is not in your allowed sectors (${st.allowedSectors.join(', ')})`);
-  if (a.dominanceBuyers * 100 < st.minDominancePct) watch.push(`DOMINANCE: buyers' dominance ${(a.dominanceBuyers * 100).toFixed(0)}% < your minimum ${st.minDominancePct}%`);
+  if (a.dominanceBuyers * 100 < st.minDominancePct) watch.push(`DOMINANCE: buyers' dominance ${(a.dominanceBuyers * 100).toFixed(1)}% < your minimum ${st.minDominancePct}%`);
   if (a.territory.side === 'BUYERS' && a.territory.sustainedCloses < st.sustainCloses) watch.push(`SUSTAIN: ${a.territory.sustainedCloses} HTF closes beyond the breach (< ${st.sustainCloses})`);
   if (inst.assetClass === 'EQUITY' && q && (q.ltp < s.equityPriceMin || q.ltp > s.equityPriceMax)) reasons.push(`UNIVERSE: ₹${q.ltp} outside ₹${s.equityPriceMin}–₹${s.equityPriceMax}`);
   if (!a.v) watch.push('NO_V: sellers have not yet been driven back into their consolidation');
@@ -147,7 +147,9 @@ export function buildSignal(input: SignalInput): AISignal {
       : roundToTick(a.buildUp.top + tick, tick, 'up');
     const stopBase = a.v.type === 'LOPSIDED' ? a.buildUp.bottom : Math.min(a.v.extreme, a.buildUp.bottom);
     stop = roundToTick(stopBase - buffer, tick, 'down');
-    const res = nextResistanceAbove(hc, entry) ?? nextResistanceAbove(tc, entry);
+    // the target is the next price-action level above the build-up (the same for break and pullback entries)
+    const breakLevel = roundToTick(a.buildUp.top + tick, tick, 'up');
+    const res = nextResistanceAbove(hc, breakLevel) ?? nextResistanceAbove(tc, breakLevel);
     if (res === undefined) reasons.push('NO_TARGET: no price-action level above entry (fixed R:R targets are forbidden)');
     else target = roundToTick(res - tick, tick, 'down');
     if (st.entryMode === 'break_confirm' && q.ltp > entry + st.maxChaseAtr * a.atr) watch.push(`MISSED: price ${q.ltp} already > ${st.maxChaseAtr} ATR above build-up break ${entry} — wait for pullback, don't chase`);

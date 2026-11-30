@@ -16,8 +16,8 @@ No public users, no third-party money, no pooled funds, no advice.
 | `base44/functions/` | Deno backend functions: `ownerCommand`, `kiteLogin`, `kiteCallback`, `kitePostback`, `workerGateway`, `aiReviewSignal`, `revokeCredentials`, scheduled `watchdog` and `dailyReport`. |
 | `base44/shared/` | Shared backend code; `shared/core` is a generated copy of `core/` (`node scripts/sync-shared.mjs`). |
 | `worker/` | Persistent Deno worker: WebSocket/REST market feeds, the single writer that executes owner commands, triggers armed signals, places/syncs orders, reconciles, runs the daily close. |
-| `frontend/` | React + Tailwind dark UI (13 screens). Local mode runs the real engine in the browser in **simulation**; `VITE_DATA_MODE=base44` reads Base44 entities. |
-| `tests/` | 83 automated tests (acceptance, unit, adapters, integration, end-to-end). |
+| `frontend/` | React + Tailwind dark UI (14 screens, incl. Strategy and Autonomy). Local mode runs the real engine in the browser in **simulation**; `VITE_DATA_MODE=base44` reads Base44 entities. |
+| `tests/` | 103 automated tests (acceptance, unit, adapters, integration, end-to-end, strategy & autonomy). |
 | `docs/` | Status, test results, architecture, compliance, deployment checklist. |
 
 ## Use it now (hosted, simulation)
@@ -27,11 +27,15 @@ A ready-to-use build of the simulation app is published as a private Claude arti
 ## Run it locally (simulation)
 
 ```bash
-npm install && npm test              # 83 tests, Node 22+
+npm install && npm test              # 103 tests, Node 22+
 cd frontend && npm install && npm run dev   # http://localhost:5173
 ```
 
 In local mode only the **simulation** environment has data (synthetic, seeded prices, always labelled SIMULATED). Paper and production show "not connected" until the Base44 deployment and worker are running. Use the clock buttons (+5m … +1 day) to advance simulated time. On *Stock market → Load scripted rulebook setup* you can inject a textbook setup and walk the whole flow: signal → Final Check → arm → confirmed break → fill → exit → ledger → compounding.
+
+## Strategy and autonomous mode
+
+*Strategy* lets you choose timeframes (5m–1d), entry mode, exit mode (target, breakeven after 1R, trailing), the IST entry window, trades per day, open positions, sectors and the stock universe (your watchlist or every NSE equity in your price band). *Autonomy & jobs* takes a typed consent; from the next trading day the engine arms and trades validated setups by itself, within the same risk limits, on days you do the 1-minute check-in. Every trade gets an automatic pre-, live- and post-trade journal entry and every day a review with statistics; suggestions are never applied automatically. Autonomy does not create profit: it trades only what the rules validate and can lose money.
 
 ## Read next
 

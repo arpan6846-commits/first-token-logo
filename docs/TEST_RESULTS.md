@@ -1,7 +1,7 @@
 # Test results
 
-Run: `npm test` (Node 22, `node --test`). Latest run: **83 tests, 83 pass, 0 fail**. Full output: [`test-output.txt`](test-output.txt).
-Also passing: `tsc` on `core/` + `tests/`, `tsc` on `worker/` + `base44/` (Deno shims), and the frontend `tsc` + `vite build`. A browser smoke test (`scripts/ui-smoke.cjs`, headless Chromium) ran the full owner flow with zero console errors.
+Run: `npm test` (Node 22, `node --test`). Latest run: **103 tests, 103 pass, 0 fail**. Full output: [`test-output.txt`](test-output.txt).
+Also passing: `tsc` on `core/` + `tests/`, `tsc` on `worker/` + `base44/` (Deno shims), and the frontend `tsc` + `vite build`. A browser smoke test (`scripts/ui-smoke.cjs`, headless Chromium) ran the full owner flow with zero console errors. A second browser run of the autonomy flow (Settings → Strategy → typed consent → +1 day → scripted setup) showed the engine arming the setup by itself, filling at the confirmed break inside the entry window, raising the stop to breakeven after 1R, exiting, and writing the pre-trade, live-trade and post-trade journal, with zero console errors. The simulated market is random, so other runs end with the setup expiring instead; that is the correct behaviour.
 
 ## Acceptance criteria
 
@@ -23,6 +23,7 @@ Also passing: `tsc` on `core/` + `tests/`, `tsc` on `worker/` + `base44/` (Deno 
 ## Other coverage
 
 - **End-to-end on a scripted rulebook setup**: validated signal → owner arms → confirmed break triggers order → fill → TARGET exit → realized ₹296.40, fees ₹21.50, tax reserve ₹86.65, reinvested ₹94.12 → ledger and audit chains verify. Also: an armed signal that's invalidated expires without trading, and production arming without the Final Check is refused.
+- **Strategy & autonomy** (`autonomy.test.ts`, 20 tests): strategy validation and loosening rules (incl. partial patches, two loosenings on one day, a tightening after a loosening), 10m/30m timeframes and HTF override, risk checks for entry window / trades per day / open positions / sectors, universe selection, typed consent and next-day start, a full autonomous trade with pre/live/post-trade journal and daily review, the daily trade cap, production gates with the daily check-in, instant revoke, breakeven and trailing stops (never lowered), pullback entries, phase waivers, and skill-review suggestions that never change settings.
 - **Ledger**: unbalanced/zero/fractional lines rejected; idempotent; update forbidden; tampering detected at the exact sequence number.
 - **Hash**: SHA-256 and HMAC match `node:crypto`.
 - **Settings governance**: AI/system/worker refused; typed confirmation required; loosening deferred; hard ceilings enforced.

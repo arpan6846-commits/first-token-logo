@@ -84,6 +84,17 @@ describe('strategy settings (owner customisation)', () => {
     assert.equal(htfFor('15m', { htfOverride: '4h' }), '4h');
   });
 
+  it('two loosening changes on the same day both apply the next day', async () => {
+    const h = await harness('simulation');
+    await h.engine.changeSettings({ maxFeeToRiskPct: 100 }, 'owner', RISK_CONFIRMATION_PHRASE);
+    await h.engine.grantAutonomy('owner', AUTONOMY_PHRASE);
+    h.clock.advance(DAY);
+    const s = await h.engine.settings();
+    assert.equal(s.maxFeeToRiskPct, 100);
+    assert.equal(s.executionMode, 'auto');
+    assert.ok(s.autonomousConsentAt);
+  });
+
   it('a tightening made after a scheduled loosening survives when the loosening applies', async () => {
     const h = await harness('simulation');
     await h.engine.changeSettings({ strategy: { maxTradesPerDay: 5 } as StrategyProfile }, 'owner', RISK_CONFIRMATION_PHRASE);

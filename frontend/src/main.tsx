@@ -15,6 +15,7 @@ import { Risk } from './pages/Risk.tsx';
 import { PropDesk } from './pages/PropDesk.tsx';
 import { Connections } from './pages/Connections.tsx';
 import { Automation } from './pages/Automation.tsx';
+import { StrategyPage } from './pages/Strategy.tsx';
 import { SettingsPage } from './pages/Settings.tsx';
 import { Audit } from './pages/Audit.tsx';
 
@@ -47,6 +48,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
             <Route path="risk" element={<Risk />} />
             <Route path="prop-desk" element={<PropDesk />} />
             <Route path="connections" element={<Connections />} />
+            <Route path="strategy" element={<StrategyPage />} />
             <Route path="automation" element={<Automation />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="audit" element={<Audit />} />

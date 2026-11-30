@@ -19,7 +19,7 @@ import type { AppState } from './types.ts';
 
 const KEY = 'wealth-engine-sim-v1';
 const STEP = 5 * 60_000;
-const TFS: Timeframe[] = ['15m', '1h', '4h', '1d'];
+const TFS: Timeframe[] = ['10m', '15m', '30m', '1h', '4h', '1d'];
 
 interface Persisted { seed: number; startTs: number; steps: number; scenarios: { atStep: number; symbol: string }[]; repo: Record<string, unknown[]> }
 
@@ -93,7 +93,7 @@ export class SimRuntime {
     for (const s of SYNTHETIC_UNIVERSE) {
       const b = this.base.get(s.symbol)!;
       this.market.setCandles(s.venue, s.symbol, '5m', b);
-      if (all || this.clock % (15 * 60_000) === 0) for (const tf of TFS) this.market.setCandles(s.venue, s.symbol, tf, resample(b, TIMEFRAME_MINUTES[tf] * 60_000));
+      for (const tf of TFS) if (all || this.clock % (TIMEFRAME_MINUTES[tf] * 60_000) === 0) this.market.setCandles(s.venue, s.symbol, tf, resample(b, TIMEFRAME_MINUTES[tf] * 60_000));
       const last = b[b.length - 1];
       const live = s.session === '24x7' || isNseOpen(this.clock - 1);
       // Outside NSE hours the last quote keeps its old timestamp, so the engine sees it as stale.
@@ -131,12 +131,29 @@ export class SimRuntime {
       this.p.steps++;
       this.publish();
       await this.engine.onMarketUpdate();
+      await this.autonomousTick();
       const day = istDate(this.clock);
       if (day !== lastDay) { await this.engine.dailyClose(lastDay); lastDay = day; }
     }
     this.publish(true);
     await this.engine.onMarketUpdate();
     this.save();
+  }
+
+  /** In autonomous mode the simulated worker generates signals on each closed bar and runs one auto cycle. */
+  private async autonomousTick() {
+    const s = await this.engine.settings();
+    if (s.executionMode !== 'auto') return;
+    const scan = this.engine.scanList(s);
+    const due = (tf: Timeframe) => this.clock % (TIMEFRAME_MINUTES[tf] * 60_000) === 0;
+    const list = [
+      ...(due(s.stockTimeframe) && isNseOpen(this.clock - 1) ? scan.filter((x) => x.venue === 'KITE') : []),
+      ...(due(s.cryptoTimeframe) ? scan.filter((x) => x.venue === 'COINDCX') : []),
+    ];
+    if (!list.length) return;
+    this.publish(true);
+    await this.engine.generateSignals(list);
+    await this.engine.autoCycle();
   }
 
   async loadScenario(symbol: string) {
@@ -148,6 +165,11 @@ export class SimRuntime {
     }
     this.publish(true);
     await this.engine.audit('owner', 'SIM_SCENARIO_LOADED', { symbol, sectorIndex: index, note: 'Scripted SIMULATED setup injected for demonstration' });
+    // the setup's last bar has just closed: in autonomous mode the worker analyses it now
+    if ((await this.engine.settings()).executionMode === 'auto') {
+      const inst = SEED_INSTRUMENTS.find((i) => i.symbol === symbol);
+      if (inst) { await this.engine.generateSignals([{ venue: inst.venue, symbol }]); await this.engine.autoCycle(); }
+    }
     this.save();
   }
 
@@ -186,7 +208,7 @@ export class SimRuntime {
       fills: fills.sort((a, b) => b.ts - a.ts), signals: signals.sort((a, b) => b.createdAt - a.createdAt), ledger, ledgerChain: await e.ledger.verifyChain('simulation'),
       auditChain: await e.verifyAudit(), snapshots: snapshots.sort((a, b) => a.date.localeCompare(b.date)), compounding: compounding.sort((a, b) => b.date.localeCompare(a.date)),
       riskEvents: riskEvents.sort((a, b) => b.ts - a.ts), logs: logs.sort((a, b) => b.ts - a.ts), audit: audit.sort((a, b) => b.ts - a.ts), reconciliations: reconciliations.sort((a, b) => b.ts - a.ts),
-      settings, system, connections, journal: journal.sort((a, b) => b.ts - a.ts), quotes: [...this.market.allQuotes().values()], instruments: e.listInstruments(),
+      settings, system, connections, journal: journal.sort((a, b) => b.ts - a.ts), autonomy: await e.autonomyStatus(), skill: await e.skillReport(), quotes: [...this.market.allQuotes().values()], instruments: e.listInstruments(),
       psychology: await e.psychology(), anchors: await e.anchors(), closedStats: await e.closedTradeStats(),
       plannedRiskTodayPaise: orders.filter((o) => o.side === 'BUY' && istDate(o.createdAt) === today && !['RISK_REJECTED', 'REJECTED'].includes(o.status)).reduce((a, o) => a + (o.plannedRiskPaise ?? 0), 0),
     };

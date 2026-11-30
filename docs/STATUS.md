@@ -21,7 +21,12 @@ Nothing in this repository has connected to Zerodha, CoinDCX, Base44 or Anthropi
 | Settings governance (owner-only, typed confirmation, loosening deferred to next trading day, hard ceilings, AI/system refused) | Complete + tested |
 | Audit log (hash-chained, append-only) | Complete + tested |
 | Idempotent job runner (run keys) | Complete + tested |
-| Phase gates 1→5 + compliance checklist | Complete; criteria evaluated in UI |
+| Phase gates 1→5 + compliance checklist; owner waiver of Phase 3/4 with a typed risk acceptance (not recommended) | Complete + tested |
+| **Strategy customisation**: stock and crypto timeframes (5m, 10m, 15m, 30m, 1h, 4h, 1d), territory timeframe override, entry mode (break confirmation / pullback limit), stop buffer, chase limit, trigger expiry, build-up touches (≥ 4), sustained closes, dominance %, sector alignment, exit mode (target / breakeven after 1R / trail by 1R), IST entry window, trades per day, open positions, allowed sectors, universe (watchlist or all NSE equities in the price band by volume), stocks/crypto on-off | Complete + tested; loosening changes start the next trading day |
+| **Autonomous mode**: typed owner consent; starts the next trading day; in production also needs Phase 5, live trading on, first-order confirmation and the owner's daily 1-minute check-in (Final Check items 1, 2, 53, 92); arms the best validated signals up to the daily cap; every order still passes the risk engine; instant revoke | Complete + tested (simulation and production gates); **real-money behaviour awaiting credentials** |
+| **Automatic journal**: pre-trade reasons on arming, live-trade record on fill and on every stop move, post-trade review on close (R multiple, worst/best move in R, slippage, rules followed/broken), daily review at the close | Complete + tested |
+| **Skill review**: win rate, average R, by setup / timeframe / sector / exit; suggestions only from enough evidence (≥ 10 trades per group); **never applied automatically** | Complete + tested |
+| Universe selection (`core/universe.ts`): price band, liquidity floor, most liquid first, cap | Complete + tested; the worker's Kite instrument/volume loading is **awaiting credentials** |
 
 ## Prop trading desk (skill features)
 
@@ -64,7 +69,7 @@ Nothing in this repository has connected to Zerodha, CoinDCX, Base44 or Anthropi
 
 | | Status |
 |---|---|
-| 13 screens (Dashboard, Portfolio, Stocks, Crypto, AI signals, Trade history, Compounding ledger, Risk monitor, Prop desk, API connections, Automation, Settings, Audit) | Complete; built; smoke-tested in Chromium with no console errors, no horizontal overflow at 390px |
+| 14 screens (Dashboard, Portfolio, Stocks, Crypto, AI signals, Trade history, Compounding ledger, Risk monitor, Prop desk with skill review, **Strategy**, API connections, **Autonomy & jobs** with daily check-in, Settings with phase waivers, Audit) | Complete; built; smoke-tested in Chromium with no console errors, no horizontal overflow at 390px |
 | Local simulation runtime (real engine in browser, seeded synthetic market, scripted setup) | Complete + browser-tested |
 | Base44 runtime (`VITE_DATA_MODE=base44`) | Written + type-checked; **awaiting deployment** |
 
@@ -74,7 +79,8 @@ Nothing in this repository has connected to Zerodha, CoinDCX, Base44 or Anthropi
 2. **About one trade a day.** A 0.5% daily risk budget (₹50) is used up by one trade at ₹47–50 of risk.
 3. **A 10%/day target is not reachable at these risk limits.** Even a perfect 1:5 trade risking 0.5% returns 2.5%. The limits stay as you set them, and the app never raises risk to chase the target.
 4. **Kite access tokens expire daily.** The owner must log in every trading day; there is no password/TOTP automation, by design and per broker terms.
-5. **The signal heuristics are approximations** of a discretionary method. On random-walk data they validate almost nothing (0 of 428 evaluations), which is correct behaviour on noise. Real edge must be shown in Phase 3 backtests and paper trading before any real money is used.
+5. **Autonomous does not mean profitable.** Autonomous mode removes the per-trade click; it does not add an edge. It trades only what the rules validate, inside the same risk limits, and it can lose money on any day. Whether these rules make money on real Indian market data is unknown until Phase 3 paper trading measures it.
+6. **The signal heuristics are approximations** of a discretionary method. On random-walk data they validate almost nothing (0 of 428 evaluations), which is correct behaviour on noise. Real edge must be shown in Phase 3 backtests and paper trading before any real money is used.
 
 ## Known limitations
 
@@ -88,3 +94,6 @@ Nothing in this repository has connected to Zerodha, CoinDCX, Base44 or Anthropi
 - The CoinDCX live feed is REST polling (5 s), not WebSocket.
 - There's no SMS/push alerting. Alerts are RiskEvents plus e-mail via Base44's `Core.SendEmail` integration (unverified).
 - Paper trading needs the worker plus live read-only market data. Local mode shows simulation only.
+- All-NSE universe: stocks outside the seed list have no sector until you give the worker a sector map (`SECTOR_MAP_FILE`, CSV `SYMBOL,SECTOR`). Without it, either keep the watchlist mode or switch off sector alignment in Strategy.
+- The universe needs Kite quotes and historical candles. Market data over the API is part of Kite Connect's paid plan (verify current pricing). Reading 20-day volumes for ~1,500 stocks at Kite's 3 requests/second takes about 9 minutes each morning.
+- Index trading symbols and the `INDICES` segment in the Kite instrument dump are assumed from the docs; verify them in Phase 2.

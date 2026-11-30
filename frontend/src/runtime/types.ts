@@ -3,6 +3,7 @@ import type { AuditRecord, SystemState } from '@core/repo.ts';
 import type { EquityView, Position } from '@core/portfolio.ts';
 import type { OrderProposal } from '@core/risk.ts';
 import type { SettingsChangeResult } from '@core/settings.ts';
+import type { AutonomyStatus, SkillReport } from '@core/autonomy.ts';
 import type {
   AISignal, APIConnection, AutomationLog, Candle, CompoundingEvent, DailySnapshot, Environment, Instrument, JournalEntry, LedgerEntry,
   Quote, ReconciliationRecord, RiskEvent, StrategySettings, Timeframe, TradeFill, TradeOrder, Venue,
@@ -42,6 +43,8 @@ export interface AppState {
   complianceTicks: Record<string, boolean>;
   sandboxTests: Record<string, boolean>;
   backtestTrades: number;
+  autonomy?: AutonomyStatus;
+  skill?: SkillReport;
   busy: boolean;
   lastMessage?: { kind: 'ok' | 'error' | 'info'; text: string };
 }
@@ -70,6 +73,12 @@ export interface Actions {
   dailyClose(): Promise<void>;
   addJournal(entry: Omit<JournalEntry, 'id' | 'environment' | 'ts'>): Promise<void>;
   setCompliance(ticks: Record<string, boolean>): Promise<void>;
+  // autonomy
+  dailyCheckIn(ticks: Record<number, boolean>, notes?: string): Promise<void>;
+  grantAutonomy(phrase: string): Promise<void>;
+  revokeAutonomy(reason: string): Promise<void>;
+  waivePhase(phase: 3 | 4, phrase: string): Promise<void>;
+  autoCycle(): Promise<void>;
   kiteLogin(): Promise<void>;
   revokeCredentials(): Promise<void>;
   // read helpers

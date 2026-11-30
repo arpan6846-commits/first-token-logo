@@ -3,7 +3,7 @@
 Tick each line in order. Don't skip phases. Production orders are refused by the risk engine until Phase 5 criteria pass **and** you enable live trading.
 
 ## Phase 1: Frontend, database, ledger, dashboards, simulation ✅ (done in this repo)
-- [x] `npm install && npm test`: 83/83 pass
+- [x] `npm install && npm test`: 103/103 pass
 - [x] `cd frontend && npm install && npm run build`
 - [x] Simulation flow works locally (scripted setup → arm → fill → exit → compounding)
 
@@ -14,7 +14,7 @@ Tick each line in order. Don't skip phases. Production orders are refused by the
 - [ ] Kite developer console: create the app in your name; set the redirect URL to the `kiteCallback` function URL and the postback URL to `kitePostback` (HTTPS).
 - [ ] CoinDCX: create the API key with **trade only, withdrawals disabled**, IP-bound to the worker host if available.
 - [ ] Frontend: build with `VITE_DATA_MODE=base44 VITE_BASE44_APP_ID=<id>`; host it in Base44.
-- [ ] Worker host with a static IP (if required): install Deno; set `WORKER_GATEWAY_URL`, `WORKER_GATEWAY_SECRET`, `COMMAND_SIGNING_SECRET`, `TOKEN_ENCRYPTION_KEY`, `KITE_API_KEY`, `COINDCX_API_KEY/SECRET`, `WORKER_ENVS=paper`, `WATCHLIST_STOCKS`, `WATCHLIST_CRYPTO`. Run `deno run --allow-net --allow-env worker/main.ts` under a supervisor (systemd/pm2) with restart on failure. **Only one worker instance.**
+- [ ] Worker host with a static IP (if required): install Deno; set `WORKER_GATEWAY_URL`, `WORKER_GATEWAY_SECRET`, `COMMAND_SIGNING_SECRET`, `TOKEN_ENCRYPTION_KEY`, `KITE_API_KEY`, `COINDCX_API_KEY/SECRET`, `WORKER_ENVS=paper`, `WATCHLIST_STOCKS`, `WATCHLIST_CRYPTO`, optional `SECTOR_MAP_FILE` (CSV `SYMBOL,SECTOR` for stocks outside the seed list). Run `deno run --allow-net --allow-env worker/main.ts` under a supervisor (systemd/pm2) with restart on failure. **Only one worker instance.**
 - [ ] Log in to Kite from *API connections*; confirm the status shows AUTHENTICATED, quotes are LIVE with fresh timestamps, health checks are OK, and the watchdog shows no alerts.
 - [ ] Verify the `[VERIFY]` CoinDCX endpoints against live responses; fix field mappings if they differ.
 - [ ] Load the NSE holiday calendar for the year into `NSE_CALENDAR.holidays`.
@@ -41,4 +41,6 @@ Neither Kite nor CoinDCX offers a full sandbox for this flow. Use the smallest p
 - [ ] Owner sets `phase: 5` and `liveTradingEnabled: true` (typed confirmation; loosening takes effect next trading day)
 - [ ] First-live-order confirmation phrase entered
 - [ ] Start with `executionMode: manual_approval`; keep `dailyRiskBudgetPct` at the lowest tier until ≥ 30 real trades
-- [ ] Daily: Kite login, review alerts, read the daily report; weekly: review journal and limits
+- [ ] Only after that, if you want: *Autonomy & jobs* → type the autonomy phrase. Autonomous mode starts the next trading day and runs only on days you complete the 1-minute check-in. Revoke instantly from the same screen.
+- [ ] Each evening: read the automatic post-trade reviews and the daily review on *Prop desk*; change Strategy settings yourself if the evidence (≥ 30 trades) supports it
+- [ ] Daily: Kite login (Zerodha requires it every day), check-in, review alerts, read the daily report; weekly: review journal and limits

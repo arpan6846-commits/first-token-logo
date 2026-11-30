@@ -110,7 +110,9 @@ export function autoPostTrade(x: {
   else broken.push(`Exit outside the plan (${exitReason})`);
   if (slip > (x.maxSlipShareOfRisk ?? 0.2) * planned) broken.push(`Slippage ₹${slip / 100} above ${((x.maxSlipShareOfRisk ?? 0.2) * 100).toFixed(0)}% of planned risk`);
   if (rMultiple < -1.2) broken.push(`Loss ${rMultiple}R exceeded planned risk (gap or slippage)`);
-  if (exitReason === 'STOP' && mfeR >= 1) broken.push('Trade reached 1R in favour before stopping out — consider breakeven/trailing exit mode');
+  const raised = entry.initialStopPrice !== undefined && (entry.stopPrice ?? 0) > entry.initialStopPrice;
+  if (exitReason === 'STOP' && mfeR >= 1 && !raised) broken.push('Trade reached 1R in favour before stopping out — consider breakeven/trailing exit mode');
+  if (exitReason === 'STOP' && raised && rMultiple < 0) broken.push(`Exit filled below the raised stop ${entry.stopPrice} (fast move / gap)`);
   return {
     kind: 'POST_TRADE', auto: true, symbol: entry.symbol, signalId: entry.signalId, orderId: entry.id, setup: setupLabel(x.signal), timeframe: entry.timeframe,
     sector: entry.sector, exitReason, rMultiple, maeR, mfeR, slippagePaise: slip, outcome: Math.abs(rMultiple) < 0.1 ? 'SCRATCH' : rMultiple > 0 ? 'WIN' : 'LOSS',

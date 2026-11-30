@@ -1,6 +1,6 @@
 import { NavLink, Outlet } from 'react-router-dom';
 import {
-  Activity, BookOpen, Bitcoin, Bot, Cable, ClipboardList, Gauge, History, LayoutDashboard, LineChart, Octagon, Settings, ShieldAlert, Wallet, Workflow,
+  Activity, BookOpen, Bitcoin, Bot, Cable, ClipboardList, Gauge, History, LayoutDashboard, LineChart, Octagon, Settings, ShieldAlert, SlidersHorizontal, Wallet, Workflow,
 } from 'lucide-react';
 import type { Environment } from '@core/types.ts';
 import { marketStatus } from '@core/marketHours.ts';
@@ -10,7 +10,7 @@ import { Spinner, istTime } from './ui.tsx';
 const NAV = [
   ['/', 'Dashboard', LayoutDashboard], ['/portfolio', 'Portfolio', Wallet], ['/stocks', 'Stock market', LineChart], ['/crypto', 'Crypto market', Bitcoin],
   ['/signals', 'AI signals', Bot], ['/trades', 'Trade history', History], ['/ledger', 'Compounding ledger', BookOpen], ['/risk', 'Risk monitor', ShieldAlert],
-  ['/prop-desk', 'Prop desk', Gauge], ['/connections', 'API connections', Cable], ['/automation', 'Automation', Workflow], ['/settings', 'Settings', Settings],
+  ['/prop-desk', 'Prop desk', Gauge], ['/strategy', 'Strategy', SlidersHorizontal], ['/connections', 'API connections', Cable], ['/automation', 'Autonomy & jobs', Workflow], ['/settings', 'Settings', Settings],
   ['/audit', 'Audit logs', ClipboardList],
 ] as const;
 

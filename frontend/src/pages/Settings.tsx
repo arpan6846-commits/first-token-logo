@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { useApp } from '../runtime/AppContext.tsx';
 import { TargetProgress } from '../components/TargetProgress.tsx';
-import { NotConnected, PageHeader, Section, StatusPill } from '../components/ui.tsx';
-import { HARD_LIMITS, RISK_CONFIRMATION_PHRASE } from '@core/settings.ts';
+import { NotConnected, PageHeader, Section, StatusPill, istTime } from '../components/ui.tsx';
+import { HARD_LIMITS, PHASE_WAIVER_PHRASE, RISK_CONFIRMATION_PHRASE } from '@core/settings.ts';
 import { COMPLIANCE_CHECKLIST, phaseStatus } from '@core/phases.ts';
 import { FIRST_LIVE_ORDER_PHRASE } from '@core/oms.ts';
 import { toPaise } from '@core/money.ts';
@@ -23,6 +23,7 @@ export function SettingsPage() {
   const [alloc, setAlloc] = useState<Record<string, string>>({});
   const [phrase, setPhrase] = useState('');
   const [live, setLive] = useState('');
+  const [waive, setWaive] = useState('');
   const [ticks, setTicks] = useState<Record<string, boolean>>(state.complianceTicks);
   if (!state.connected || !s) return <><PageHeader title="Settings" /><NotConnected env={state.environment} /></>;
   const changes: Partial<StrategySettings> = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== '').map(([k, v]) => [k, Number(v)]));
@@ -59,10 +60,16 @@ export function SettingsPage() {
           <div className="space-y-2">
             {phases.map((p) => (
               <div key={p.phase} className="rounded-lg border border-ink-700 p-2">
-                <div className="flex items-center justify-between text-sm"><span className="font-medium text-slate-100">Phase {p.phase}: {p.title}</span><StatusPill status={p.unlocked ? 'DONE' : 'NOT_CONFIGURED'} /></div>
+                <div className="flex items-center justify-between text-sm"><span className="font-medium text-slate-100">Phase {p.phase}: {p.title}</span><StatusPill status={p.waived ? 'WAIVED' : p.unlocked ? 'DONE' : 'NOT_CONFIGURED'} /></div>
+                {p.waived && <div className="text-xs text-amber-300">Skipped by you on {istTime(p.waived.at)} with a written risk acceptance — criteria below were not met.</div>}
                 <ul className="mt-1 space-y-0.5 text-xs">{p.criteria.map((c) => <li key={c.text} className={c.ok ? 'text-emerald-300' : 'text-slate-400'}>{c.ok ? '✓' : '○'} {c.text} <span className="text-slate-500">({c.detail})</span></li>)}</ul>
               </div>
             ))}
+          </div>
+          <div className="mt-3 rounded-lg border border-amber-900 bg-amber-950/20 p-3 text-xs text-amber-100">
+            Skipping paper trading (Phase 3) or the controlled order tests (Phase 4) means the first real orders are also the first tests of this setup. Not recommended. Type exactly: <span className="font-mono">{PHASE_WAIVER_PHRASE}</span>
+            <input className="input mt-1" value={waive} onChange={(e) => setWaive(e.target.value)} />
+            <div className="mt-2 flex gap-2">{([3, 4] as const).map((n) => <button key={n} className="btn-ghost" disabled={waive !== PHASE_WAIVER_PHRASE || state.busy || !!s.phaseWaivers?.some((w) => w.phase === n)} onClick={() => actions.waivePhase(n, waive)}>Skip Phase {n}</button>)}</div>
           </div>
           <p className="mt-2 text-xs text-slate-500">Configured phase: {s.phase}. Production orders are refused by the risk engine unless phase = 5 and live trading is enabled.</p>
         </Section>

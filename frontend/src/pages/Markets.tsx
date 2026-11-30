@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useApp } from '../runtime/AppContext.tsx';
 import { Empty, NotConnected, PageHeader, Section, SourceBadge, ago, px } from '../components/ui.tsx';
 import { CandleChart, type Level } from '../components/charts.tsx';
-import { analyze, HTF_OF } from '@core/signals.ts';
+import { analyze, htfFor } from '@core/signals.ts';
 import { marketStatus } from '@core/marketHours.ts';
 import type { AssetClass, Timeframe } from '@core/types.ts';
 
@@ -15,9 +15,10 @@ export function Market({ assetClass }: { assetClass: AssetClass }) {
   const tf: Timeframe = (assetClass === 'EQUITY' ? state.settings?.stockTimeframe : state.settings?.cryptoTimeframe) ?? (assetClass === 'EQUITY' ? '15m' : '1h');
   const [view, setView] = useState<Timeframe>(tf);
   const ttf = symbol ? actions.candles(venue, symbol, tf) : [];
-  const htf = symbol ? actions.candles(venue, symbol, HTF_OF[tf]) : [];
+  const htfTf = htfFor(tf, state.settings?.strategy);
+  const htf = symbol ? actions.candles(venue, symbol, htfTf) : [];
   const shown = symbol ? actions.candles(venue, symbol, view) : [];
-  const a = useMemo(() => (ttf.length >= 30 && htf.length >= 20 ? analyze(ttf, htf) : undefined), [ttf, htf]);
+  const a = useMemo(() => (ttf.length >= 30 && htf.length >= 20 ? analyze(ttf, htf, { minTouches: state.settings?.strategy.minBuildUpTouches, sustain: state.settings?.strategy.sustainCloses }) : undefined), [ttf, htf, state.settings]);
   const maxAge = state.settings?.maxQuoteAgeMs ?? 15000;
   const title = assetClass === 'EQUITY' ? 'Stock market (NSE)' : 'Crypto market (spot INR)';
   if (!state.connected) return <><PageHeader title={title} /><NotConnected env={state.environment} /></>;
@@ -44,16 +45,16 @@ export function Market({ assetClass }: { assetClass: AssetClass }) {
           {quotes[0] && <div className="mt-2"><SourceBadge source={quotes[0].source} /></div>}
         </Section>
         <Section title={symbol ? `${symbol} · ${view}` : 'Chart'} className="xl:col-span-2" right={
-          <div className="flex gap-1">{(['5m', '15m', '1h', '4h', '1d'] as Timeframe[]).map((t) => <button key={t} onClick={() => setView(t)} className={`rounded px-2 py-0.5 text-xs ${t === view ? 'bg-ink-600 text-white' : 'text-slate-400'}`}>{t}</button>)}</div>}>
+          <div className="flex gap-1">{(['5m', '10m', '15m', '30m', '1h', '4h', '1d'] as Timeframe[]).map((t) => <button key={t} onClick={() => setView(t)} className={`rounded px-2 py-0.5 text-xs ${t === view ? 'bg-ink-600 text-white' : 'text-slate-400'}`}>{t}</button>)}</div>}>
           {symbol ? <CandleChart candles={shown} levels={levels} zone={a?.buildUp ? { top: a.buildUp.top, bottom: a.buildUp.bottom, label: `Build-up (${a.buildUp.touches} touches)` } : undefined} /> : <Empty>Select a symbol.</Empty>}
           {a && (
             <div className="mt-3 grid gap-2 text-xs sm:grid-cols-2 lg:grid-cols-4">
-              <Fact k={`HTF ${HTF_OF[tf]} territory`} v={`${a.territory.side}${a.territory.breachLevel ? ` · breach ${px(a.territory.breachLevel)}` : ''}`} />
+              <Fact k={`HTF ${htfTf} territory`} v={`${a.territory.side}${a.territory.breachLevel ? ` · breach ${px(a.territory.breachLevel)}` : ''}`} />
               <Fact k={`TTF ${tf} momentum`} v={a.momentum ? `${a.momentum.pct.toFixed(0)}% retrace · ${a.momentum.cls}` : '—'} />
               <Fact k="V-formation" v={a.v ? `${a.v.type} · low ${px(a.v.extreme)}` : 'none'} />
               <Fact k="Build-up" v={a.buildUp ? `${px(a.buildUp.bottom)}–${px(a.buildUp.top)} · ${a.buildUp.sequence}` : 'none'} />
               <Fact k="Volatility" v={`${a.volatility.cls} (${a.volatility.ratio.toFixed(2)})`} />
-              <Fact k="Buyers' dominance" v={`${(a.dominanceBuyers * 100).toFixed(0)}% (needs ~70%)`} />
+              <Fact k="Buyers' dominance" v={`${(a.dominanceBuyers * 100).toFixed(0)}% (yours ≥ ${state.settings?.strategy.minDominancePct ?? 70}%)`} />
               <Fact k="PDH / PDL" v={`${px(a.pdh)} / ${px(a.pdl)}`} />
               <Fact k="Liquidity crunch" v={a.crunch ? 'signs present' : 'no'} />
             </div>

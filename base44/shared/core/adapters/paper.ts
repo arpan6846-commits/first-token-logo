@@ -92,7 +92,11 @@ export class PaperAdapter implements VenueAdapter {
   private fill(o: PaperOrder, qty: number) {
     if (qty <= 0) return;
     const q = this.quoteFn(o.req.symbol);
-    const base = o.req.orderType === 'LIMIT' && o.req.limitPrice ? o.req.limitPrice : (q?.ltp ?? o.req.limitPrice ?? 0);
+    // a marketable limit trades at the touch (ask for a buy, bid for a sell), never worse than its limit
+    const touch = o.req.side === 'BUY' ? q?.ask ?? q?.ltp : q?.bid ?? q?.ltp;
+    const base = o.req.orderType === 'LIMIT' && o.req.limitPrice
+      ? (touch === undefined ? o.req.limitPrice : o.req.side === 'BUY' ? Math.min(touch, o.req.limitPrice) : Math.max(touch, o.req.limitPrice))
+      : (q?.ltp ?? o.req.limitPrice ?? 0);
     const slip = (this.opts.slippageBps ?? 0) / 10_000;
     const price = o.req.side === 'BUY' ? Math.min(base * (1 + slip), o.req.limitPrice ?? Infinity) : Math.max(base * (1 - slip), o.req.limitPrice ?? 0);
     const ac = this.assetClassOf(o.req.symbol);

@@ -103,7 +103,9 @@ export class SyntheticMarket {
 
   quoteFrom(sym: SyntheticSymbol, c: Candle, now: number): Quote {
     const spread = sym.tick * (sym.session === 'NSE' ? 1 : 2);
-    return { symbol: sym.symbol, venue: sym.venue, ltp: c.close, bid: c.close - spread / 2, ask: c.close + spread / 2, volume: c.volume, exchangeTs: now, receivedAt: now, source: 'SIMULATED' };
+    // bid and ask stay on the tick grid, like a real order book
+    const bid = Number(c.close.toFixed(6)), ask = Number((c.close + spread).toFixed(6));
+    return { symbol: sym.symbol, venue: sym.venue, ltp: c.close, bid, ask, volume: c.volume, exchangeTs: now, receivedAt: now, source: 'SIMULATED' };
   }
 }
 

@@ -144,7 +144,10 @@ export class TradingEngine {
     if (r.effectiveFrom === 'next_trading_day') {
       const sys = await this.system();
       const tomorrow = istDate(this.clock() + 86_400_000);
-      await this.repo.system.update('system', { pendingSettings: { ...(sys.pendingSettings ?? {}), [this.env]: { effectiveDate: tomorrow, settings: r.next } } });
+      // an earlier scheduled change for tomorrow is kept: this patch is layered on top of it
+      const prev = sys.pendingSettings?.[this.env]?.settings;
+      const next = prev ? { ...prev, ...patch, version: r.next.version, updatedAt: r.next.updatedAt, updatedBy: r.next.updatedBy, confirmedByOwnerAt: r.next.confirmedByOwnerAt } : r.next;
+      await this.repo.system.update('system', { pendingSettings: { ...(sys.pendingSettings ?? {}), [this.env]: { effectiveDate: tomorrow, settings: next } } });
       // tightening parts of the same patch still apply immediately? No: keep it simple and explicit — whole patch waits.
     } else {
       await this.repo.settings.update(cur.id, r.next);
@@ -154,6 +157,15 @@ export class TradingEngine {
       if (pend) await this.repo.system.update('system', { pendingSettings: { ...(sys.pendingSettings ?? {}), [this.env]: { ...pend, settings: { ...pend.settings, ...patch } } } });
     }
     return r;
+  }
+
+  /** Immediate update that also carries into settings already scheduled for tomorrow (so it is not lost). */
+  private async updateSettingsNow(fields: Partial<StrategySettings>) {
+    const s = await this.settings();
+    await this.repo.settings.update(s.id, fields);
+    const sys = await this.system();
+    const pend = sys.pendingSettings?.[this.env];
+    if (pend) await this.repo.system.update('system', { pendingSettings: { ...(sys.pendingSettings ?? {}), [this.env]: { ...pend, settings: { ...pend.settings, ...fields } } } });
   }
 
   // ---------------- autonomy (owner consent, daily check-in, phase waivers) ----------------
@@ -187,7 +199,7 @@ export class TradingEngine {
     if (actor !== 'owner') throw new Error('Only the owner can authorise autonomous trading');
     if (phrase !== AUTONOMY_PHRASE) throw new Error(`Type exactly: ${AUTONOMY_PHRASE}`);
     const s = await this.settings();
-    await this.repo.settings.update(s.id, { autonomousConsentAt: this.clock() });
+    await this.updateSettingsNow({ autonomousConsentAt: this.clock() });
     await this.audit(actor, 'AUTONOMY_GRANTED', { env: this.env });
     if (s.executionMode === 'auto') return { ok: true, errors: [], riskFieldsChanged: [], loosenedFields: [], effectiveFrom: 'now' };
     return this.changeSettings({ executionMode: 'auto' }, 'owner', RISK_CONFIRMATION_PHRASE);
@@ -196,11 +208,7 @@ export class TradingEngine {
   /** Immediate: back to manual approval, consent withdrawn, also in any scheduled settings. */
   async revokeAutonomy(actor: Actor, reason: string): Promise<void> {
     if (actor === 'ai') throw new Error('AI cannot change autonomy');
-    const s = await this.settings();
-    await this.repo.settings.update(s.id, { executionMode: 'manual_approval', autonomousConsentAt: undefined });
-    const sys = await this.system();
-    const pend = sys.pendingSettings?.[this.env];
-    if (pend) await this.repo.system.update('system', { pendingSettings: { ...(sys.pendingSettings ?? {}), [this.env]: { ...pend, settings: { ...pend.settings, executionMode: 'manual_approval', autonomousConsentAt: undefined } } } });
+    await this.updateSettingsNow({ executionMode: 'manual_approval', autonomousConsentAt: undefined });
     for (const sig of await this.repo.signals.list({ environment: this.env, status: 'APPROVED' } as Partial<AISignal>)) {
       if (sig.autoApprovedAt && !sig.ownerApprovedAt) await this.repo.signals.update(sig.id, { status: 'EXPIRED', expiryReason: 'Autonomy revoked' });
     }
@@ -215,7 +223,7 @@ export class TradingEngine {
     if (phrase !== PHASE_WAIVER_PHRASE) throw new Error(`Type exactly: ${PHASE_WAIVER_PHRASE}`);
     const s = await this.settings();
     if ((s.phaseWaivers ?? []).some((w) => w.phase === phase)) return;
-    await this.repo.settings.update(s.id, { phaseWaivers: [...(s.phaseWaivers ?? []), { phase, at: this.clock() }] });
+    await this.updateSettingsNow({ phaseWaivers: [...(s.phaseWaivers ?? []), { phase, at: this.clock() }] });
     await this.riskEvent('PHASE_WAIVED', 'WARN', `Owner waived Phase ${phase} with a written risk acceptance`);
     await this.audit(actor, 'PHASE_WAIVED', { phase });
   }
@@ -316,8 +324,7 @@ export class TradingEngine {
 
   async confirmFirstLiveOrder(actor: Actor) {
     if (actor !== 'owner') throw new Error('Only the owner');
-    const s = await this.settings();
-    await this.repo.settings.update(s.id, { firstLiveOrderConfirmedAt: this.clock() });
+    await this.updateSettingsNow({ firstLiveOrderConfirmedAt: this.clock() });
     await this.audit(actor, 'FIRST_LIVE_ORDER_CONFIRMED', {});
   }
 

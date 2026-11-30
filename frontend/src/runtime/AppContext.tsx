@@ -6,7 +6,7 @@ import type { Actions, AppState, DataMode } from './types.ts';
 
 const MODE: DataMode = import.meta.env.VITE_DATA_MODE === 'base44' ? 'base44' : 'local-simulation';
 
-function savedEnv(): Environment { try { const e = localStorage.getItem('we-env'); if (e === 'simulation' || e === 'paper' || e === 'production') return e; } catch { /* ignore */ } return MODE === 'base44' ? 'paper' : 'simulation'; }
+function savedEnv(): Environment { try { const e = localStorage.getItem('we-env'); if (e === 'simulation' || e === 'paper' || e === 'production') return e; } catch { /* ignore */ } return MODE === 'base44' ? 'production' : 'simulation'; }
 
 const EMPTY: AppState = {
   mode: MODE, environment: savedEnv(), connected: false, now: Date.now(), positions: [], orders: [], fills: [], signals: [], ledger: [],
@@ -115,6 +115,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setCompliance: (ticks) => run('Compliance checklist saved', async () => {
       if (local) { localStorage.setItem('we-compliance', JSON.stringify(ticks)); return; }
       return cmd('SET_COMPLIANCE', { ticks });
+    }),
+    dailyCheckIn: (ticks, notes) => run('Daily check-in recorded', async () => { if (local) { await eng().dailyCheckIn('owner', ticks, notes); simOnly().save(); return; } return cmd('DAILY_CHECKIN', { ticks, notes }); }),
+    grantAutonomy: (phrase) => run('Autonomy granted', async () => {
+      if (local) { const r = await eng().grantAutonomy('owner', phrase); simOnly().save(); if (!r.ok) throw new Error(r.errors.join(' · ')); return r.effectiveFrom === 'next_trading_day' ? 'Consent recorded — autonomous mode starts on the next trading day' : 'Autonomous mode on'; }
+      return cmd('GRANT_AUTONOMY', { phrase });
+    }),
+    revokeAutonomy: (reason) => run('Autonomy revoked — back to manual approval', async () => { if (local) { await eng().revokeAutonomy('owner', reason); simOnly().save(); return; } return cmd('REVOKE_AUTONOMY', { reason }); }),
+    waivePhase: (phase, phrase) => run(`Phase ${phase} waived`, async () => { if (local) { await eng().waivePhase('owner', phase, phrase); simOnly().save(); return; } return cmd('WAIVE_PHASE', { phase, phrase }); }),
+    autoCycle: () => run('Autonomous cycle run', async () => {
+      if (local) { const r = await eng().autoCycle(); simOnly().save(); return r.blockers.length ? `Not running: ${r.blockers.join(' · ')}` : `${r.armed.length} armed · ${r.skipped.length} skipped${r.skipped[0] ? ` (${r.skipped[0].reason})` : ''}`; }
+      return cmd('AUTO_CYCLE', {});
     }),
     kiteLogin: () => run('Opening Kite login', async () => { const r = await remote().invoke('kiteLogin'); window.location.href = r.url; }),
     revokeCredentials: () => run('Credentials revoked', async () => { const r = await remote().invoke('revokeCredentials'); return r.steps.join(' · '); }),

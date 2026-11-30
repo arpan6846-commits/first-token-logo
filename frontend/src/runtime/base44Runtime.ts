@@ -3,6 +3,8 @@
 // never writes financial records and never sees API secrets.
 
 import { createClient } from '@base44/sdk';
+import { autonomyBlockers, checkinComplete, skillReview } from '@core/autonomy.ts';
+import { mergeSettings } from '@core/settings.ts';
 import type { Environment } from '@core/types.ts';
 import type { AppState } from './types.ts';
 
@@ -33,11 +35,16 @@ export class Base44Runtime {
       this.list('MarketData', { timeframe: 'quote' }, '-receivedAt', 200), this.list('UserProfile', {}, '-created_date', 1),
     ]);
     const p = portfolio[0];
+    const st = settings[0] ? mergeSettings(settings[0]) : undefined;
+    const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+    const checkin = journal.find((j: Any) => j.kind === 'DAILY_CHECKIN' && j.date === today);
+    const blockers = st ? autonomyBlockers({ env, settings: st, killSwitch: sys[0]?.killSwitch ?? { active: false }, haltedUntil: sys[0]?.haltedUntil?.[env], today, checkin }) : ['Settings not loaded'];
     const connected = env === 'production' ? connections.some((c: Any) => ['AUTHENTICATED', 'TESTED_READ_ONLY', 'TESTED_ORDERS_SANDBOX'].includes(c.status)) || !!p : !!p;
     return {
       connected, now: Date.now(),
       equity: p ? { ...p, holdingsCostPaise: (p.marketValuePaise ?? 0) - (p.unrealizedPaise ?? 0), tdsReceivablePaise: 0, netContributionsPaise: snapshots.at(-1)?.netContributionsPaise ?? 0 } : undefined,
-      positions: [], orders, fills, signals, ledger, snapshots, compounding, riskEvents, logs, audit, reconciliations: recon, settings: settings[0], system: sys[0],
+      positions: [], orders, fills, signals, ledger, snapshots, compounding, riskEvents, logs, audit, reconciliations: recon, settings: st, system: sys[0],
+      autonomy: { ready: blockers.length === 0, blockers, checkedInToday: checkinComplete(checkin), mode: st?.executionMode ?? 'manual_approval' }, skill: skillReview(journal),
       connections, journal, quotes: md.map((m: Any) => m.quote).filter(Boolean), psychology: [], plannedRiskTodayPaise: 0,
       complianceTicks: profile[0]?.complianceTicks ?? {}, sandboxTests: profile[0]?.sandboxOrderTests ?? {},
     };

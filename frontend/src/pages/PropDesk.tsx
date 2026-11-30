@@ -14,6 +14,7 @@ export function PropDesk() {
     <>
       <PageHeader title="Prop trading desk" subtitle="Rulebook tools from “The Language of Price”: R:R and quantity with reverse checks, daily risk tiers, written journal, stock profile grid, long–short spread tracker, backtests. Analysis aid only — not financial advice." />
       <div className="grid gap-4 xl:grid-cols-2">
+        <SkillPanel />
         <Calculators />
         <RiskTier />
         <Journal />
@@ -75,7 +76,7 @@ function Journal() {
   const closed = state.orders.filter((o) => o.side === 'SELL' && o.parentOrderId && o.filledQty > 0);
   const [orderId, setOrderId] = useState('');
   return (
-    <Section title="Written journal (pre/post-trade, psychology)">
+    <Section title="Journal — pre-trade, live-trade, post-trade, daily review">
       <form className="grid gap-2 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); actions.addJournal({ kind: f.kind as 'POST_TRADE', symbol: f.symbol || undefined, orderId: orderId || undefined, whatHappened: f.whatHappened, rulesFollowed: f.followed.split(',').map((x) => x.trim()).filter(Boolean), rulesBroken: f.broken.split(',').map((x) => x.trim()).filter(Boolean), outcome: f.outcome as 'WIN' }); setF({ ...f, whatHappened: '', followed: '', broken: '' }); }}>
         <select className="input" value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}><option value="POST_TRADE">Post-trade review</option><option value="PSYCHOLOGY">Psychology note</option></select>
         <select className="input" value={orderId} onChange={(e) => { setOrderId(e.target.value); const o = closed.find((x) => x.id === e.target.value); if (o) setF({ ...f, symbol: o.symbol }); }}><option value="">— link closed trade —</option>{closed.map((o) => <option key={o.id} value={o.parentOrderId}>{o.symbol} {o.exitReason} {istTime(o.updatedAt)}</option>)}</select>
@@ -86,8 +87,37 @@ function Journal() {
         <button className="btn-primary justify-center">Save</button>
       </form>
       <div className="mt-3 max-h-56 overflow-auto">{state.journal.length === 0 ? <Empty>No journal entries.</Empty> : state.journal.slice(0, 50).map((j) => (
-        <div key={j.id} className="border-b border-ink-800 py-1.5 text-xs"><span className="text-slate-500">{istTime(j.ts)} · {j.kind}{j.symbol ? ` · ${j.symbol}` : ''}{j.outcome ? ` · ${j.outcome}` : ''}</span><div className="text-slate-300">{j.whatHappened ?? j.stockWhy ?? j.notes}</div>{(j.rulesBroken?.length ?? 0) > 0 && <div className="text-rose-300">Broken: {j.rulesBroken!.join(', ')}</div>}</div>
+        <div key={j.id} className="border-b border-ink-800 py-1.5 text-xs"><span className="text-slate-500">{istTime(j.ts)} · {j.kind.replace('_', ' ')}{j.auto && <span className="ml-1 rounded bg-sky-950 px-1 text-sky-300">AUTO</span>}{j.symbol ? ` · ${j.symbol}` : ''}{j.outcome ? ` · ${j.outcome}` : ''}{j.rMultiple !== undefined ? ` · ${j.rMultiple}R` : ''}</span><div className="text-slate-300">{j.whatHappened ?? j.stockWhy ?? j.notes}</div>{(j.rulesBroken?.length ?? 0) > 0 && <div className="text-rose-300">Broken: {j.rulesBroken!.join(', ')}</div>}</div>
       ))}</div>
+    </Section>
+  );
+}
+
+function SkillPanel() {
+  const { state } = useApp();
+  const r = state.skill;
+  const reviews = state.journal.filter((j) => j.kind === 'DAILY_REVIEW').slice(0, 7);
+  return (
+    <Section title="Skill improvement — what the record says" className="xl:col-span-2">
+      {!r || r.n === 0 ? <Empty>No closed trades yet. Every closed trade gets an automatic post-trade review (R multiple, worst/best move, slippage, rules followed/broken), and every day gets a review here.</Empty> : (
+        <>
+          <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-3 lg:grid-cols-6">
+            {[['Closed trades', r.n], ['Win rate', `${r.winRatePct}%`], ['Average R', r.avgR], ['Total R', r.totalR], ['Avg worst move', `${r.avgMaeR}R`], ['Avg best move', `${r.avgMfeR}R`]].map(([k, v]) => (
+              <div key={k as string} className="rounded-lg border border-ink-700 bg-ink-850 px-2 py-1.5"><div className="text-[10px] uppercase tracking-wide text-slate-500">{k}</div><div className="num text-slate-100">{v}</div></div>
+            ))}
+          </div>
+          <div className="mt-3 grid gap-3 lg:grid-cols-4">
+            {(['setup', 'timeframe', 'sector', 'exitReason'] as const).map((k) => (
+              <div key={k}><div className="label">By {k === 'exitReason' ? 'exit' : k}</div>
+                <table className="data mt-1 text-xs"><thead><tr><th></th><th className="text-right">n</th><th className="text-right">win%</th><th className="text-right">avg R</th></tr></thead>
+                  <tbody>{r.groups[k].slice(0, 6).map((g) => <tr key={g.key}><td>{g.key}</td><td className="num text-right">{g.n}</td><td className="num text-right">{g.winRatePct}</td><td className={`num text-right ${g.avgR < 0 ? 'text-rose-300' : 'text-emerald-300'}`}>{g.avgR}</td></tr>)}</tbody></table>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+      {r && <ul className="mt-3 space-y-1 text-xs text-amber-200">{r.suggestions.map((x) => <li key={x}>• {x}</li>)}</ul>}
+      {reviews.length > 0 && <div className="mt-3"><div className="label">Daily reviews</div>{reviews.map((j) => <div key={j.id} className="border-b border-ink-800 py-1 text-xs text-slate-300"><span className="text-slate-500">{j.date}</span> — {j.whatHappened}</div>)}</div>}
     </Section>
   );
 }
