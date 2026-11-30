@@ -13,3 +13,6 @@ Har entry dated hai. `[PROPOSED]` = naya rule, user approval pending.
 - 2026-11-27 — Breakout-ke-agle-din pullback buy tabhi jab buyers ka V sellers' leg ka >50% retrace kare; 47% V = sellers' correction, buy nahi.
 - 2026-11-27 — [PROPOSED] Trade card confidence < 6/10 ho to entry banned.
 - 2026-11-27 — [PROPOSED] Engine check FAIL jab sector index + Nifty dono trade ke against (> -0.5%) hon.
+- 2026-11-30 — 30-Nov: Month-end/MSCI din par Nifty ka box breakout (25,993 → 26,150) 14:45 cutoff ke BAAD aaya; morning range mein patience + cutoff ke baad no-chase sahi raha.
+- 2026-11-30 — 30-Nov: Pre-market sector thesis (Metal 2-day RS) live tape se override hoti hai — open=high aur din bhar laggard = leadership khatam; Banks ne lead kiya.
+- 2026-11-30 — [PROPOSED] Month-end / index-rebalance / major macro data din par max 1 trade aur risk 0.5%.
