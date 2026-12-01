@@ -16,3 +16,6 @@ Har entry dated hai. `[PROPOSED]` = naya rule, user approval pending.
 - 2026-11-30 — 30-Nov: Month-end/MSCI din par Nifty ka box breakout (25,993 → 26,150) 14:45 cutoff ke BAAD aaya; morning range mein patience + cutoff ke baad no-chase sahi raha.
 - 2026-11-30 — 30-Nov: Pre-market sector thesis (Metal 2-day RS) live tape se override hoti hai — open=high aur din bhar laggard = leadership khatam; Banks ne lead kiya.
 - 2026-11-30 — [PROPOSED] Month-end / index-rebalance / major macro data din par max 1 trade aur risk 0.5%.
+- 2026-12-01 — 01-Dec: 30-Nov month-end breakout (25,993) agle din fail — 1h par 2 closes neeche (25,980, 25,910) ne fake confirm kiya; open par chase na karna sahi raha.
+- 2026-12-01 — 01-Dec: GDP 7.9% beat ke bawajood Nifty −1% — news direction nahi deti, price action/territory follow karo.
+- 2026-12-01 — [PROPOSED] Month-end/rebalance breakout ke agle din pehle 2 ghante sirf observe; entry sirf 1h par 2 sustained closes ke baad.
