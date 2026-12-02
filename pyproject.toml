@@ -1,0 +1,27 @@
+[project]
+name = "propdesk"
+version = "0.1.0"
+description = "PropDesk Bot — rules-based multi-broker trading bot (prop-trading-desk rulebook)"
+requires-python = ">=3.12"
+dependencies = [
+    "pydantic==2.9.2",
+    "sqlalchemy==2.0.36",
+    "httpx==0.27.2",
+    "pyyaml==6.0.2",
+]
+
+[project.optional-dependencies]
+zerodha = ["kiteconnect==5.0.1"]
+postgres = ["psycopg[binary]==3.2.3"]
+dev = ["pytest==8.3.3", "pytest-asyncio==0.24.0"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["propdesk*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
