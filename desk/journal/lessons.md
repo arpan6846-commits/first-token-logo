@@ -22,3 +22,5 @@ Har entry dated hai. `[PROPOSED]` = naya rule, user approval pending.
 - 2026-12-02 — 02-Dec: Kite connector refused ×2 → kill switch ON; data ke bina no trade — system ne design ke hisaab se kaam kiya.
 - 2026-12-02 — 02-Dec: Gap-down + no pullback din par sellers' better price nahi aata; N7/N8 ne chase se bachaya.
 - 2026-12-02 — [PROPOSED] PRE run mein connector health check fail ho to 08:50 par hi sir ko alert + us din trading halt.
+- 2026-12-03 — 03-Dec: Kite auth 1.5 din se down — infra hi sabse badi risk; re-login ke bina koi scan/trade nahi (rule followed).
+- 2026-12-03 — [PROPOSED] Infra-error kill switch OFF hone ke baad pehla din: max 1 trade @0.5% risk (re-calibration).
