@@ -3,6 +3,7 @@
   "kill_reason": "Kite API/session error x2 (02-Dec 11:35, 12:35) — connector sign-in refused",
   "kill_date": "2026-12-02",
   "api_errors": {
-    "2026-12-02": 2
+    "2026-12-02": 2,
+    "2026-12-08": 1
   }
 }
