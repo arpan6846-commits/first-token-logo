@@ -26,3 +26,4 @@ Har entry dated hai. `[PROPOSED]` = naya rule, user approval pending.
 - 2026-12-03 — [PROPOSED] Infra-error kill switch OFF hone ke baad pehla din: max 1 trade @0.5% risk (re-calibration).
 - 2026-12-04 — 04-Dec: RBI surprise +50bps (6%) — pehla move down, phir bank-led reversal; event-day 1h observe plan sahi. Kite down 2.5 din — infra #1 risk.
 - 2026-12-07 — 07-Dec: Kite auth 4 trading din (02,03,04,07-Dec) se down — re-login ke bina desk sirf journal/plan mode; missed-trade regret bhi bina candles ke guess hai.
+- 2026-12-08 — 08-Dec: 5 trading din Kite down. Expiry day 26,000 round number ke paas high-rejection (web, unverified) — round-number supply ko pullback-long invalidation filter mein dekhna (Kite verify ke baad).
