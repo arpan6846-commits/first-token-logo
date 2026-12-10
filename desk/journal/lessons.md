@@ -28,3 +28,4 @@ Har entry dated hai. `[PROPOSED]` = naya rule, user approval pending.
 - 2026-12-07 — 07-Dec: Kite auth 4 trading din (02,03,04,07-Dec) se down — re-login ke bina desk sirf journal/plan mode; missed-trade regret bhi bina candles ke guess hai.
 - 2026-12-08 — 08-Dec: 5 trading din Kite down. Expiry day 26,000 round number ke paas high-rejection (web, unverified) — round-number supply ko pullback-long invalidation filter mein dekhna (Kite verify ke baad).
 - 2026-12-09 — 09-Dec: 6 trading din Kite down. Fed-eve par index chop; single-stock news moves (Eternal +6.7%, web) watchlist ke bahar chase nahi.
+- 2026-12-10 — 10-Dec: 7 trading din Kite down. Fed ke baad Nifty 26,000 reject (H 26,008) → 25,719 close (−0.94%, near low), Scenario B; IT −1.85% weakest, Auto relative strong (NSE snapshot, Kite-verify pending).
