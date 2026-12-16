@@ -32,3 +32,4 @@ Har entry dated hai. `[PROPOSED]` = naya rule, user approval pending.
 - 2026-12-11 — 11-Dec: 8 trading din Kite down. Gap-down 25,700 ke neeche (L 25,550) → reversal, C 25,922 (+0.79%, near high); Fin/Banks + Auto (+1.64%) lead, IT −0.88% weak 2nd din. Breakdown par sustained 1h close filter (N8) trap se bachata (NSE snapshot, Kite-verify pending).
 - 2026-12-14 — 14-Dec: Range edge par single 1h close = signal nahi. 25,850 do baar toota aur reclaim hua; '2 sustained 1h closes' filter ne 2 false shorts roke (N8).
 - 2026-12-15 — 15-Dec: Range market (25,800-26,150) mein gap-up pehle ghante mein fade hua (26,050 -> 25,815); 'pehla ghanta observe' ne bachaya. Sector weakness (IT 3 din) bias hai, trigger nahi.
+- 2026-12-16 — 16-Dec: 3 hafte ka range demand (25,800) 2 sustained 1h closes + rejected pullback (25,821) se toota -> trend din, near-low close 25,667. Kill switch ON se ~+1.2R hypothetical short miss; rule followed (SAHI).
