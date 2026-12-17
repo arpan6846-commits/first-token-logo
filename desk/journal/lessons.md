@@ -33,3 +33,4 @@ Har entry dated hai. `[PROPOSED]` = naya rule, user approval pending.
 - 2026-12-14 — 14-Dec: Range edge par single 1h close = signal nahi. 25,850 do baar toota aur reclaim hua; '2 sustained 1h closes' filter ne 2 false shorts roke (N8).
 - 2026-12-15 — 15-Dec: Range market (25,800-26,150) mein gap-up pehle ghante mein fade hua (26,050 -> 25,815); 'pehla ghanta observe' ne bachaya. Sector weakness (IT 3 din) bias hai, trigger nahi.
 - 2026-12-16 — 16-Dec: 3 hafte ka range demand (25,800) 2 sustained 1h closes + rejected pullback (25,821) se toota -> trend din, near-low close 25,667. Kill switch ON se ~+1.2R hypothetical short miss; rule followed (SAHI).
+- 2026-12-17 — 17-Dec: Breakdown ke agle din price next demand (25,456) tak aaya aur V-recover (C ~25,660 flat). '2 sustained closes' filter demand zone ke andar valid nahi (N7) - us short ka SL hit hota. Global risk-on cues ke bawajood gap-down: cues != direction.
